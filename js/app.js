@@ -383,14 +383,6 @@ function openAuthModal(mode = 'login', noticeText = '') {
 /* ==================== ВКЛАДКА УЧАСТКИ И ЕГРН ==================== */
 
 function renderLandTab() {
-  const indicator = document.getElementById('db-mode-indicator');
-  if (indicator) {
-    indicator.textContent =
-      getBackendMode() === 'supabase'
-        ? 'База данных: Supabase (облако)'
-        : 'База данных: IndexedDB (локально)';
-  }
-
   const grid = document.getElementById('land-verification-grid');
   if (!grid) return;
 
