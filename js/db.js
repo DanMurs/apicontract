@@ -7,13 +7,13 @@
  * 2. Local (IndexedDB apicontract_db_v1) — работает сразу из коробки без сервера и ключей.
  */
 
-import { SUPABASE_CONFIG, isCloudConfigured } from './config.js?v=19';
+import { SUPABASE_CONFIG, isCloudConfigured } from './config.js?v=20';
 import {
   INITIAL_FIELDS,
   INITIAL_APIARIES,
   INITIAL_SATURN_TREATMENTS,
   INITIAL_LAND_DOCUMENTS,
-} from './data.js?v=19';
+} from './data.js?v=20';
 
 const IDB_NAME = 'apicontract_db_v1';
 const IDB_VERSION = 1;

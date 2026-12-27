@@ -1,7 +1,13 @@
 -- Схема базы данных «АпиКонтракт» для Supabase (PostgreSQL 15+).
--- Выполните весь файл целиком в разделе SQL Editor вашего проекта Supabase.
+-- Безопасная конфигурация: непубличная схема private, строгие RLS-политики,
+-- индексы на все внешние ключи и триггер проверки подтверждённой земли.
 
 create extension if not exists pgcrypto;
+
+-- Непубличная служебная схема для helper-функций (недоступна через Data API)
+create schema if not exists private;
+revoke all on schema private from public, anon;
+grant usage on schema private to authenticated;
 
 -- 1. Профили пользователей
 create table if not exists public.profiles (
@@ -107,35 +113,66 @@ create table if not exists public.contracts (
   signed_at timestamptz not null default now()
 );
 
--- Вспомогательная проверка роли модератора
-create or replace function public.is_moderator()
+-- Индексы на все внешние ключи
+create index if not exists idx_fields_owner_id on public.fields (owner_id);
+create index if not exists idx_land_documents_field_id on public.land_documents (field_id);
+create index if not exists idx_land_documents_user_id on public.land_documents (user_id);
+create index if not exists idx_apiaries_assigned_field_id on public.apiaries (assigned_field_id);
+create index if not exists idx_apiaries_owner_id on public.apiaries (owner_id);
+create index if not exists idx_treatments_created_by on public.treatments (created_by);
+create index if not exists idx_contracts_signed_by on public.contracts (signed_by);
+
+-- Проверка роли модератора в непубличной схеме private
+create or replace function private.is_moderator()
 returns boolean
 language sql
 stable
 security definer
-set search_path = public
+set search_path = ''
 as $$
   select exists (
-    select 1 from public.profiles
-    where id = auth.uid() and role = 'moderator'
+    select 1
+    from public.profiles
+    where id = (select auth.uid())
+      and role = 'moderator'
   );
 $$;
 
+revoke all on function private.is_moderator() from public, anon;
+grant execute on function private.is_moderator() to authenticated;
+
+-- Проверка, что пользователь не может сам повысить себе роль
+create or replace function private.current_user_role()
+returns text
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select role
+  from public.profiles
+  where id = (select auth.uid());
+$$;
+
+revoke all on function private.current_user_role() from public, anon;
+grant execute on function private.current_user_role() to authenticated;
+
 -- Автосоздание профиля при регистрации через Supabase Auth
-create or replace function public.handle_new_user()
+-- Роль ограничивается farmer/beekeeper, чтобы нельзя было подставить moderator из клиента.
+create or replace function private.handle_new_user()
 returns trigger
 language plpgsql
 security definer
-set search_path = public
+set search_path = ''
 as $$
 begin
   insert into public.profiles (id, email, full_name, role, organization, inn, phone)
   values (
     new.id,
     new.email,
-    coalesce(new.raw_user_meta_data ->> 'full_name', split_part(new.email, '@', 1)),
+    coalesce(nullif(trim(new.raw_user_meta_data ->> 'full_name'), ''), split_part(new.email, '@', 1)),
     case
-      when new.raw_user_meta_data ->> 'role' in ('farmer', 'beekeeper', 'moderator')
+      when new.raw_user_meta_data ->> 'role' in ('farmer', 'beekeeper')
         then new.raw_user_meta_data ->> 'role'
       else 'farmer'
     end,
@@ -148,17 +185,19 @@ begin
 end;
 $$;
 
+revoke all on function private.handle_new_user() from public, anon, authenticated;
+
 drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created
   after insert on auth.users
-  for each row execute function public.handle_new_user();
+  for each row execute function private.handle_new_user();
 
 -- Жёсткое правило целостности на уровне БД:
 -- нельзя привязать пасеку к участку, если право на землю не подтверждено.
-create or replace function public.check_apiary_field_verified()
+create or replace function private.check_apiary_field_verified()
 returns trigger
 language plpgsql
-set search_path = public
+set search_path = ''
 as $$
 declare
   f_status text;
@@ -177,12 +216,20 @@ begin
 end;
 $$;
 
+revoke all on function private.check_apiary_field_verified() from public, anon, authenticated;
+
 drop trigger if exists trg_check_apiary_field_verified on public.apiaries;
 create trigger trg_check_apiary_field_verified
   before insert or update on public.apiaries
-  for each row execute function public.check_apiary_field_verified();
+  for each row execute function private.check_apiary_field_verified();
 
--- RLS политики
+-- Явный доступ к таблицам через Data API (защита обеспечивается RLS ниже)
+grant select on public.fields, public.apiaries, public.treatments, public.contracts to anon;
+grant select, insert, update, delete on public.fields, public.apiaries, public.treatments, public.contracts to authenticated;
+grant select, update on public.profiles to authenticated;
+grant select, insert, update on public.land_documents to authenticated;
+
+-- Включение RLS на всех таблицах public
 alter table public.profiles enable row level security;
 alter table public.fields enable row level security;
 alter table public.land_documents enable row level security;
@@ -191,66 +238,160 @@ alter table public.treatments enable row level security;
 alter table public.contracts enable row level security;
 
 -- profiles
+drop policy if exists "profiles_select_self_or_mod" on public.profiles;
 create policy "profiles_select_self_or_mod" on public.profiles
-  for select using (auth.uid() = id or public.is_moderator());
+  for select to authenticated
+  using ((select auth.uid()) = id or (select private.is_moderator()));
+
+drop policy if exists "profiles_update_self" on public.profiles;
 create policy "profiles_update_self" on public.profiles
-  for update using (auth.uid() = id);
+  for update to authenticated
+  using ((select auth.uid()) = id)
+  with check (
+    (select auth.uid()) = id
+    and role = (select private.current_user_role())
+  );
 
--- fields (геослой виден всем; добавлять могут авторизованные; статус верификации меняет только модератор)
+-- fields
+drop policy if exists "fields_select_all" on public.fields;
 create policy "fields_select_all" on public.fields
-  for select using (true);
-create policy "fields_insert_auth" on public.fields
-  for insert with check (auth.uid() is not null);
-create policy "fields_update_owner_or_mod" on public.fields
-  for update using (auth.uid() = owner_id or public.is_moderator());
-create policy "fields_delete_owner_or_mod" on public.fields
-  for delete using (auth.uid() = owner_id or public.is_moderator());
+  for select to anon, authenticated
+  using (true);
 
--- land_documents (видит только владелец и модератор)
+drop policy if exists "fields_insert_auth" on public.fields;
+create policy "fields_insert_auth" on public.fields
+  for insert to authenticated
+  with check (
+    (select auth.uid()) = owner_id
+    and verification_status in ('unverified', 'pending')
+  );
+
+drop policy if exists "fields_update_owner_or_mod" on public.fields;
+create policy "fields_update_owner_or_mod" on public.fields
+  for update to authenticated
+  using (
+    (select private.is_moderator())
+    or (select auth.uid()) = owner_id
+    or owner_id is null
+  )
+  with check (
+    (select private.is_moderator())
+    or (
+      ((select auth.uid()) = owner_id or owner_id is null)
+      and verification_status in ('unverified', 'pending')
+    )
+  );
+
+drop policy if exists "fields_delete_owner_or_mod" on public.fields;
+create policy "fields_delete_owner_or_mod" on public.fields
+  for delete to authenticated
+  using ((select auth.uid()) = owner_id or (select private.is_moderator()));
+
+-- land_documents
+drop policy if exists "docs_select_owner_or_mod" on public.land_documents;
 create policy "docs_select_owner_or_mod" on public.land_documents
-  for select using (auth.uid() = user_id or public.is_moderator());
+  for select to authenticated
+  using (
+    (select auth.uid()) = user_id
+    or user_id is null
+    or (select private.is_moderator())
+  );
+
+drop policy if exists "docs_insert_auth" on public.land_documents;
 create policy "docs_insert_auth" on public.land_documents
-  for insert with check (auth.uid() = user_id);
+  for insert to authenticated
+  with check (
+    (select auth.uid()) = user_id
+    and status = 'pending'
+  );
+
+drop policy if exists "docs_update_mod_only" on public.land_documents;
 create policy "docs_update_mod_only" on public.land_documents
-  for update using (public.is_moderator());
+  for update to authenticated
+  using ((select private.is_moderator()))
+  with check ((select private.is_moderator()));
 
 -- apiaries
+drop policy if exists "apiaries_select_all" on public.apiaries;
 create policy "apiaries_select_all" on public.apiaries
-  for select using (true);
+  for select to anon, authenticated
+  using (true);
+
+drop policy if exists "apiaries_insert_auth" on public.apiaries;
 create policy "apiaries_insert_auth" on public.apiaries
-  for insert with check (auth.uid() is not null);
+  for insert to authenticated
+  with check ((select auth.uid()) = owner_id);
+
+drop policy if exists "apiaries_update_owner_or_mod" on public.apiaries;
 create policy "apiaries_update_owner_or_mod" on public.apiaries
-  for update using (auth.uid() = owner_id or public.is_moderator());
+  for update to authenticated
+  using ((select auth.uid()) = owner_id or (select private.is_moderator()))
+  with check ((select auth.uid()) = owner_id or (select private.is_moderator()));
+
+drop policy if exists "apiaries_delete_owner_or_mod" on public.apiaries;
 create policy "apiaries_delete_owner_or_mod" on public.apiaries
-  for delete using (auth.uid() = owner_id or public.is_moderator());
+  for delete to authenticated
+  using ((select auth.uid()) = owner_id or (select private.is_moderator()));
 
 -- treatments
+drop policy if exists "treatments_select_all" on public.treatments;
 create policy "treatments_select_all" on public.treatments
-  for select using (true);
+  for select to anon, authenticated
+  using (true);
+
+drop policy if exists "treatments_insert_auth" on public.treatments;
 create policy "treatments_insert_auth" on public.treatments
-  for insert with check (auth.uid() is not null);
+  for insert to authenticated
+  with check ((select auth.uid()) = created_by);
+
+drop policy if exists "treatments_delete_owner_or_mod" on public.treatments;
 create policy "treatments_delete_owner_or_mod" on public.treatments
-  for delete using (auth.uid() = created_by or public.is_moderator());
+  for delete to authenticated
+  using ((select auth.uid()) = created_by or (select private.is_moderator()));
 
 -- contracts
+drop policy if exists "contracts_select_all" on public.contracts;
 create policy "contracts_select_all" on public.contracts
-  for select using (true);
-create policy "contracts_insert_auth" on public.contracts
-  for insert with check (auth.uid() is not null);
+  for select to anon, authenticated
+  using (true);
 
--- Приватное хранилище документов ЕГРН
+drop policy if exists "contracts_insert_auth" on public.contracts;
+create policy "contracts_insert_auth" on public.contracts
+  for insert to authenticated
+  with check ((select auth.uid()) = signed_by);
+
+-- Приватное хранилище документов ЕГРН (INSERT + SELECT + UPDATE для upsert)
 insert into storage.buckets (id, name, public)
 values ('land-documents', 'land-documents', false)
 on conflict (id) do nothing;
 
+drop policy if exists "land_docs_upload_auth" on storage.objects;
 create policy "land_docs_upload_auth" on storage.objects
-  for insert with check (
-    bucket_id = 'land-documents' and auth.uid() is not null
+  for insert to authenticated
+  with check (
+    bucket_id = 'land-documents'
+    and (storage.foldername(name))[1] = (select auth.uid())::text
   );
 
+drop policy if exists "land_docs_read_owner_or_mod" on storage.objects;
 create policy "land_docs_read_owner_or_mod" on storage.objects
-  for select using (
-    bucket_id = 'land-documents' and (
-      owner = auth.uid() or public.is_moderator()
+  for select to authenticated
+  using (
+    bucket_id = 'land-documents'
+    and (
+      (storage.foldername(name))[1] = (select auth.uid())::text
+      or (select private.is_moderator())
     )
+  );
+
+drop policy if exists "land_docs_update_owner" on storage.objects;
+create policy "land_docs_update_owner" on storage.objects
+  for update to authenticated
+  using (
+    bucket_id = 'land-documents'
+    and (storage.foldername(name))[1] = (select auth.uid())::text
+  )
+  with check (
+    bucket_id = 'land-documents'
+    and (storage.foldername(name))[1] = (select auth.uid())::text
   );

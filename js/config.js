@@ -1,13 +1,14 @@
 /**
  * Конфигурация облачной базы данных Supabase.
+ * Проект: apicontract (eu-north-1)
  * Если url и anonKey пустые, приложение автоматически использует
  * встроенную базу данных IndexedDB (apicontract_db_v1) в браузере.
- * Подробная инструкция подключения: SUPABASE_SETUP.md
+ * Подробная инструкция: SUPABASE_SETUP.md
  */
 
 export const SUPABASE_CONFIG = {
-  url: '',
-  anonKey: '',
+  url: 'https://odamgxjiwruqffpprxbv.supabase.co',
+  anonKey: 'sb_publishable_xxpkI6-UUAmJRYq0wNFsBQ_Csfe1syG',
 };
 
 export function isCloudConfigured() {

@@ -10,7 +10,7 @@ import {
   INITIAL_APIARIES,
   INITIAL_SATURN_TREATMENTS,
   DEMO_ACCOUNTS_INFO,
-} from './data.js?v=19';
+} from './data.js?v=20';
 import {
   ApiGisMap,
   analyzeSpatialCoverage,
@@ -19,13 +19,13 @@ import {
   polygonCentroid,
   haversineKm,
   isPointInWindPlume,
-} from './map.js?v=19';
+} from './map.js?v=20';
 import {
   calculateDualEconomics,
   evaluateMeteoConditions,
   fetchClusterWeather,
   formatWindDirection,
-} from './calculator.js?v=19';
+} from './calculator.js?v=20';
 import {
   initBackend,
   getBackendMode,
@@ -50,7 +50,7 @@ import {
   openDocumentFile,
   buildSampleEgrnXml,
   validateCadastral,
-} from './db.js?v=19';
+} from './db.js?v=20';
 
 let nextTreatmentSeq = 413;
 
@@ -419,7 +419,21 @@ function renderLandTab() {
             ${doc.reviewerComment ? `<div>Комментарий: ${doc.reviewerComment}</div>` : ''}
           </div>
         `
-        : `
+        : field.verificationStatus === 'verified'
+          ? `
+          <div class="doc-meta-box">
+            <div><b>${field.verificationNote || 'Право на участок подтверждено (ЕГРН).'}</b></div>
+            <div>${user ? 'Реквизиты документа доступны владельцу и модератору.' : 'Войдите, чтобы просмотреть сведения о документе.'}</div>
+          </div>
+        `
+          : field.verificationStatus === 'pending'
+            ? `
+          <div class="doc-meta-box">
+            <div>Документ ЕГРН отправлен и ожидает проверки модератором.</div>
+            <div>${user ? 'Детали файла доступны владельцу и модератору.' : 'Войдите, чтобы просмотреть сведения о документе.'}</div>
+          </div>
+        `
+            : `
           <div class="doc-meta-box">
             <div>Документ ЕГРН или договор аренды ещё не прикреплён.</div>
             <div>Размещение пасеки на этом участке заблокировано до проверки.</div>
