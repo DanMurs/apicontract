@@ -1,0 +1,18 @@
+{
+  "name": "apicontract",
+  "version": "1.0.0",
+  "description": "Геоинформационная веб-платформа координации кочевого пчеловодства и контрактного опыления «АпиКонтракт»",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node projects/src/server.mjs",
+    "check:modules": "node modules/land-verification/cli.mjs --check && node modules/pollination-analytics/cli.mjs --check && node modules/passport-exchange/cli.mjs --check",
+    "test": "node --test tests/automated/*.test.mjs",
+    "test:smoke": "node --test tests/automated/test_smoke.test.mjs",
+    "test:non-smoke": "node --test tests/automated/test_land_verification.test.mjs tests/automated/test_pollination_analytics.test.mjs tests/automated/test_passport_exchange.test.mjs tests/automated/test_integration.test.mjs",
+    "test:integration": "node --test tests/automated/test_integration.test.mjs"
+  }
+}

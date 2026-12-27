@@ -1,0 +1,78 @@
+@startuml
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName "DejaVu Sans"
+skinparam defaultFontSize 11
+skinparam SequenceMessageAlign center
+skinparam ParticipantBorderColor #132A1E
+skinparam ParticipantBackgroundColor #F4F6F4
+skinparam ActorBorderColor #132A1E
+skinparam ActorBackgroundColor #F4F6F4
+skinparam ArrowColor #132A1E
+
+title SD-02. Пространственный анализ опыления и агрометео ΔT (UC-07, UC-08)\nАвтор: Зима К.В.
+autonumber
+
+actor "Пчеловод /\nАгроном" as User
+participant "Система\n«АпиКонтракт»" as System
+participant "Open-Meteo API" as Meteo
+
+note over User, Meteo
+  Предусловие: открыта карта кластера (lat, lon);
+  загружены поля с датами цветения, пасеки и записи СЗР.
+end note
+
+User -> System: Открыть карту или нажать\n«Обновить погоду»(lat, lon)
+activate System
+System -> Meteo: GET текущая погода(lat, lon, timeout = 5 с)
+activate Meteo
+
+alt ответ 200 OK с текущими данными (UC-08, основной поток)
+  Meteo -->> System: tempC, humidityPct, windSpeedMs, windDirDeg
+  note right of System
+    source = "live"
+    Расчёт ΔT по формуле Сталла (2011)
+  end note
+else таймаут > 5 с или ошибка HTTP (UC-08, A1)
+  Meteo -->> System: Ошибка / таймаут
+  note right of System
+    source = "fallback"
+    Резерв: 22.4 °C, 54%, 4.2 м/с, 135°
+  end note
+end
+deactivate Meteo
+
+alt ветер > 4.0 м/с (UC-08, A2)
+  note right of System
+    sprayLevel = "danger"
+    Опрыскивание не рекомендуется
+  end note
+else ΔT < 2.0 °C или ΔT > 8.5 °C (UC-08, A3)
+  note right of System
+    sprayLevel = "warn"
+    Стекание или испарение капли
+  end note
+else ветер ≤ 4.0 м/с и 2.0 ≤ ΔT ≤ 8.5 °C (норма)
+  note right of System
+    sprayLevel = "safe"
+    Условия опрыскивания допустимы
+  end note
+end
+
+System -> System: Расчёт гаверсинуса, весов 2.0/3.5 км\nи календарного пересечения с СЗР (UC-07)
+
+alt пасека достигает нескольких цветущих полей (UC-07, конкуренция)
+  note right of System
+    Ульи распределяются пропорционально:
+    площадь × нектар × вес близости
+  end note
+else обработка СЗР вне дат цветения (UC-07, A1)
+  note right of System
+    Ноябрьская обработка не блокирует
+    летние медоносы (ложной тревоги нет)
+  end note
+end
+
+System -->> User: Карта покрытия, шлейф ±24°,\nKPI, ΔT и предупреждения рисков
+deactivate System
+@enduml

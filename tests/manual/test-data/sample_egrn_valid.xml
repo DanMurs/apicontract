@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<extract_about_property_land>
+  <details_statement>
+    <group_top_requisites>
+      <organ_registr_rights>Росреестр (тестовый образец ЕГРН)</organ_registr_rights>
+      <date_formation>2026-05-10</date_formation>
+    </group_top_requisites>
+  </details_statement>
+  <land_record>
+    <object>
+      <common_data>
+        <cad_number>57:20:0060209:308</cad_number>
+      </common_data>
+      <params>
+        <area>
+          <value>750000</value>
+        </area>
+      </params>
+    </object>
+    <right_records>
+      <right_record>
+        <right_holders>
+          <right_holder>
+            <legal_entity>
+              <org_name>КФХ «Полесье»</org_name>
+            </legal_entity>
+          </right_holder>
+        </right_holders>
+      </right_record>
+    </right_records>
+  </land_record>
+</extract_about_property_land>

@@ -1,0 +1,70 @@
+@startuml
+left to right direction
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName "DejaVu Sans"
+skinparam defaultFontSize 11
+skinparam ArrowColor #132A1E
+skinparam ActorBorderColor #132A1E
+skinparam ActorBackgroundColor #F4F6F4
+skinparam UsecaseBorderColor #132A1E
+skinparam UsecaseBackgroundColor #FFFFFF
+skinparam RectangleBorderColor #132A1E
+skinparam RectangleBackgroundColor #FAFCFA
+
+title Диаграмма вариантов использования платформы «АпиКонтракт»
+
+actor "Гость" as Guest
+actor "Владелец поля\n(КФХ)" as Farmer
+actor "Пчеловод" as Beekeeper
+actor "Модератор\nЕГРН" as Moderator
+
+Farmer --|> Guest
+Beekeeper --|> Guest
+
+actor "ФГИС «Сатурн»\n(bee-saturn.ru)" as Saturn <<external>>
+actor "Open-Meteo API" as Meteo <<external>>
+actor "Supabase Auth\n/ Email" as Auth <<external>>
+
+rectangle "Платформа «АпиКонтракт»" {
+  usecase "UC-01\nРегистрация и вход" as UC01
+  usecase "UC-02\nВосстановление\nпароля по почте" as UC02
+  usecase "UC-03\nПодтверждение права\nна землю (ЕГРН)" as UC03
+  usecase "UC-04\nМодерация документов\nи блокировка пасеки" as UC04
+  usecase "UC-05\nРабота с интерактивной\nГИС-картой" as UC05
+  usecase "UC-06\nПросмотр зон ФГИС\n«Сатурн» и шлейфа" as UC06
+  usecase "UC-07\nПространственный анализ\nи конкуренция" as UC07
+  usecase "UC-08\nАгрометео и расчёт\nиндекса ΔT" as UC08
+  usecase "UC-09\nДвусторонний\nагрокалькулятор" as UC09
+  usecase "UC-10\nФильтрация и просмотр\nбиржи заявок" as UC10
+  usecase "UC-11\nСвязь с владельцем\nполя" as UC11
+  usecase "UC-12\nПаспорт-договор\nс QR-кодом" as UC12
+}
+
+Guest -- UC01
+Guest -- UC05
+Guest -- UC06
+Guest -- UC07
+Guest -- UC08
+Guest -- UC09
+Guest -- UC10
+
+Farmer -- UC03
+Farmer -- UC12
+
+Beekeeper -- UC11
+Beekeeper -- UC12
+
+Moderator -- UC04
+
+UC01 -- Auth
+UC02 -- Auth
+UC06 -- Saturn
+UC08 -- Meteo
+
+UC02 .> UC01 : <<extend>>\n[утеря пароля]
+UC08 .> UC07 : <<extend>>\n[обновление метео]
+UC04 ..> UC03 : <<include>>\n[проверка ЕГРН]
+UC12 ..> UC04 : <<include>>\n[статус verified]
+UC12 ..> UC06 : <<include>>\n[протокол СЗР]
+@enduml

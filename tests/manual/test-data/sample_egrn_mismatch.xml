@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<extract_about_property_land>
+  <land_record>
+    <object>
+      <common_data>
+        <cad_number>57:20:0099999:001</cad_number>
+      </common_data>
+      <params>
+        <area>
+          <value>120000</value>
+        </area>
+      </params>
+    </object>
+    <right_holders>
+      <right_holder>
+        <org_name>ООО «Сторонний участок»</org_name>
+      </right_holder>
+    </right_holders>
+  </land_record>
+</extract_about_property_land>

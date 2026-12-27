@@ -1,0 +1,16 @@
+# Тестовый образ для воспроизводимого прогона автотестов ПЗ № 8–9 внутри контейнера
+FROM node:22-alpine
+
+WORKDIR /app
+
+COPY --chown=node:node package.json index.html ./
+COPY --chown=node:node css ./css
+COPY --chown=node:node js ./js
+COPY --chown=node:node modules ./modules
+COPY --chown=node:node projects/src ./projects/src
+COPY --chown=node:node tests/automated ./tests/automated
+COPY --chown=node:node tests/manual/test-data ./tests/manual/test-data
+
+USER node
+
+CMD ["npm", "test"]

@@ -1,0 +1,57 @@
+@startuml
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName "DejaVu Sans"
+skinparam defaultFontSize 11
+skinparam SequenceMessageAlign center
+skinparam ParticipantBorderColor #132A1E
+skinparam ParticipantBackgroundColor #F4F6F4
+skinparam ActorBorderColor #132A1E
+skinparam ActorBackgroundColor #F4F6F4
+skinparam ArrowColor #132A1E
+
+title SD-03. Связь с хозяйством и Паспорт-договор с QR-кодом (UC-11, UC-12)\nАвтор: Юсупов А.А.
+autonumber
+
+actor "Пчеловод" as Beekeeper
+participant "Система\n«АпиКонтракт»" as System
+participant "ФГИС «Сатурн»\n(bee-saturn.ru)" as Saturn
+
+note over Beekeeper, Saturn
+  Предусловие: пчеловод открыл биржу заявок (UC-10)
+  и выбрал интересующее поле и свою пасеку.
+end note
+
+Beekeeper -> System: Нажать «Связаться с владельцем поля»(fieldId)
+activate System
+System -->> Beekeeper: Карточка контактов: агроном, телефон (tel:),\nсхема ночного подъезда, статус ЕГРН и рисков
+
+Beekeeper -> System: Запросить выпуск Паспорта-договора\n(fieldId, apiaryId)
+
+alt поле не подтверждено по ЕГРН, status ≠ verified (UC-11 A1 / UC-12 A1)
+  System -->> Beekeeper: Блокировка выпуска паспорта:\nсначала подтвердите участок (UC-03 / UC-04)
+else отсутствует ветпаспорт или GPS пасеки (UC-12, A3)
+  System -->> Beekeeper: Отказ: заполните обязательные реквизиты пасеки
+else поле подтверждено (verified) и реквизиты полны (UC-12, основной поток)
+  System -> Saturn: Проверить пересечение с зонами СЗР 7 км\n(cadastral, bloomStart, bloomEnd)
+  activate Saturn
+  alt активного пересечения с зоной 7 км нет (основной поток)
+    Saturn -->> System: Конфликтов ФГИС «Сатурн» не выявлено
+    note right of System
+      Протокол СЗР: «Безопасно».
+      Сформирована матрица QR 21×21 (SVG),
+      ночное окно заезда 22:00–04:00.
+    end note
+    System -->> Beekeeper: Паспорт-договор готов к печати/PDF\n(статус: согласован, SVG QR)
+  else пересечение с буфером 7 км в даты цветения (UC-12, A2)
+    Saturn -->> System: Найдено объявление (номер, даты, класс СЗР)
+    note right of System
+      Протокол СЗР: «Требуется перенос обработки».
+      Паспорт помечен предупреждением.
+    end note
+    System -->> Beekeeper: Паспорт-договор с предупреждением\nФГИС «Сатурн» и ссылкой на bee-saturn.ru
+  end
+  deactivate Saturn
+end
+deactivate System
+@enduml

@@ -1,0 +1,89 @@
+name: Docker delivery
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-image:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build and run test container
+        run: |
+          docker build -f Dockerfile.test -t apicontract-test:ci .
+          docker run --rm apicontract-test:ci
+
+      - name: Build runtime image
+        run: |
+          docker build -t apicontract:ci .
+          docker images apicontract:ci
+
+      - name: Run container smoke check
+        run: |
+          docker run -d --name apicontract-smoke -p 127.0.0.1:8000:8000 apicontract:ci
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:8000/health >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          echo "--- /health ---"
+          curl -fsS http://127.0.0.1:8000/health
+          echo ""
+          echo "--- /api/status ---"
+          curl -fsS http://127.0.0.1:8000/api/status | head -n 20
+          echo "--- /index.html ---"
+          curl -fsS http://127.0.0.1:8000/index.html | grep -q "АпиКонтракт"
+          echo "Container smoke check PASSED"
+
+      - name: Inspect logs and cleanup container
+        if: always()
+        run: |
+          docker logs apicontract-smoke || true
+          docker rm -f apicontract-smoke || true
+
+  publish-image:
+    needs: verify-image
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Compute lowercase GHCR image tags
+        id: meta
+        run: |
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          SHORT_SHA=$(echo "${{ github.sha }}" | cut -c1-7)
+          echo "image=ghcr.io/${OWNER}/apicontract" >> "$GITHUB_OUTPUT"
+          echo "sha_tag=sha-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push runtime image
+        run: |
+          IMAGE="${{ steps.meta.outputs.image }}"
+          SHA_TAG="${{ steps.meta.outputs.sha_tag }}"
+          docker build -t "${IMAGE}:${SHA_TAG}" -t "${IMAGE}:latest" .
+          docker push "${IMAGE}:${SHA_TAG}"
+          docker push "${IMAGE}:latest"
+          echo "Published ${IMAGE}:${SHA_TAG} and ${IMAGE}:latest" >> "$GITHUB_STEP_SUMMARY"

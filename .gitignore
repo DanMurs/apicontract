@@ -1,0 +1,30 @@
+# Зависимости и сборки
+node_modules/
+npm-debug.log*
+yarn-error.log*
+coverage/
+dist/
+
+# Переменные окружения и секреты
+.env
+.env.*
+!.env.example
+
+# Временные файлы MS Office и ОС
+~$*.docx
+~$*.xlsx
+~$*.pptx
+*.tmp
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE и локальные логи
+.vscode/
+.idea/
+*.log
+
+# Экспорты контейнеров и архивы
+*.tar
+*.tar.gz
+*.zip

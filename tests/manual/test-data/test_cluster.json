@@ -1,0 +1,29 @@
+{
+  "meteoLiveExample": {
+    "tempC": 22.4,
+    "humidityPct": 54,
+    "windSpeedMs": 3.2,
+    "windDirDeg": 135
+  },
+  "meteoHighWind": {
+    "tempC": 20.0,
+    "humidityPct": 50,
+    "windSpeedMs": 5.5,
+    "windDirDeg": 235
+  },
+  "meteoCold": {
+    "tempC": 8.0,
+    "humidityPct": 88,
+    "windSpeedMs": 1.2,
+    "windDirDeg": 90
+  },
+  "economicsSunflower": {
+    "cropId": "sunflower",
+    "areaHa": 100,
+    "hives": 150,
+    "baseYieldTonsHa": 2.4,
+    "cropPriceRubTon": 32000,
+    "feePerHiveRub": 2500,
+    "honeyPriceRubKg": 240
+  }
+}

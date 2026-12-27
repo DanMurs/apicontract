@@ -1,0 +1,63 @@
+@startuml
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName "DejaVu Sans"
+skinparam defaultFontSize 11
+skinparam SequenceMessageAlign center
+skinparam ParticipantBorderColor #132A1E
+skinparam ParticipantBackgroundColor #F4F6F4
+skinparam ActorBorderColor #132A1E
+skinparam ActorBackgroundColor #F4F6F4
+skinparam ArrowColor #132A1E
+
+title SD-01. Подтверждение участка по ЕГРН и блокировка пасеки (UC-03, UC-04)\nАвтор: Мурзаковский Д.Р.
+autonumber
+
+actor "Владелец поля\n(КФХ)" as Farmer
+actor "Модератор\nЕГРН" as Moderator
+participant "Система\n«АпиКонтракт»" as System
+
+note over Farmer, System
+  Предусловие: владелец поля авторизован (UC-01), участок имеет кадастровый номер
+  и находится в статусе «Не подтверждён» (unverified).
+end note
+
+Farmer -> System: Открыть форму ЕГРН и отправить файл\n(cadastralNumber, docKind, file)
+activate System
+
+alt неверный формат, пустой файл или размер > 10 МБ (UC-03, A1)
+  System -->> Farmer: Отказ: допустимы XML/PDF/JPG/PNG до 10 МБ;\nстатус остаётся «unverified»
+else некорректный кадастровый номер или повреждённый XML (UC-03, A2/A3)
+  System -->> Farmer: Отказ: исправьте кадастровый номер\nили загрузите валидный файл XML
+else файл валиден: расчёт SHA-256 и разбор XML (UC-03, основной поток)
+  note right of System
+    Вычислен SHA-256, извлечены кадастр,
+    площадь (м² → га) и правообладатель.
+    Статус участка переведён в «pending».
+  end note
+  System -->> Farmer: Заявка принята («На проверке»),\nSHA-256 и сводка парсинга
+
+  alt попытка разместить пасеку до одобрения (UC-04, A2)
+    Farmer -> System: Разместить пасеку(fieldId, apiaryId)
+    System -->> Farmer: Блокировка: участок не подтверждён\n(проверка UI и триггера БД)
+  end
+
+  Moderator -> System: Открыть очередь модерации и\nотправить решение(docId, decision, comment)
+  alt decision = approve (UC-04, основной поток)
+    note right of System
+      Статус документа и участка: «verified».
+      Блокировка пасеки снята.
+    end note
+    System -->> Moderator: Участок подтверждён (verified)
+    System -->> Farmer: Уведомление: размещение пасеки\nи выпуск паспорта (UC-12) разрешены
+  else decision = reject (UC-04, A1)
+    note right of System
+      Статус участка: «rejected».
+      Блокировка пасеки сохраняется.
+    end note
+    System -->> Moderator: Заявка отклонена с комментарием
+    System -->> Farmer: Отказ с причиной; требуется\nповторная загрузка документа
+  end
+end
+deactivate System
+@enduml
