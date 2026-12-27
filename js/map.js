@@ -4,7 +4,7 @@
  * и сектор ветрового сноса пестицидов.
  */
 
-import { CROPS_DB, PESTICIDE_CLASSES, CLUSTER_CENTER } from './data.js?v=17';
+import { CROPS_DB, PESTICIDE_CLASSES, CLUSTER_CENTER } from './data.js?v=19';
 
 const EARTH_RADIUS_KM = 6371;
 
@@ -482,6 +482,13 @@ export class ApiGisMap {
         ? `<div class="map-popup-note neutral">Рекомендуется второй точок на противоположном краю поля.</div>`
         : '';
 
+      const isVerifiedLand = field.verificationStatus === 'verified';
+      const landStatusHtml = isVerifiedLand
+        ? `<div class="map-popup-note neutral">Право на участок подтверждено (ЕГРН).</div>`
+        : field.verificationStatus === 'pending'
+          ? `<div class="map-popup-note warn">Документ ЕГРН на проверке. Ставить пасеку пока нельзя.</div>`
+          : `<div class="map-popup-note warn">Участок не подтверждён. Загрузите ЕГРН для размещения пасеки.</div>`;
+
       const popupContent = `
         <div class="map-popup">
           <div class="map-popup-title">${field.name}</div>
@@ -493,11 +500,16 @@ export class ApiGisMap {
             <b>Долетает:</b> ${effectiveHives} семей (<b>${coveragePct}%</b>)<br/>
             <b>Ставка:</b> ${field.feePerHiveRub.toLocaleString('ru-RU')} ₽ за улей
           </div>
+          ${landStatusHtml}
           ${alertHtml}
           ${compHtml}
           ${counterHtml}
           <div class="map-popup-actions">
-            <button class="btn btn-primary btn-sm" data-map-calc="${field.id}" type="button">Рассчитать</button>
+            ${
+              !isVerifiedLand
+                ? `<button class="btn btn-primary btn-sm" data-map-verify="${field.id}" type="button">Подтвердить землю</button>`
+                : `<button class="btn btn-primary btn-sm" data-map-calc="${field.id}" type="button">Рассчитать</button>`
+            }
             <button class="btn btn-secondary btn-sm" data-map-passport="${field.id}" type="button">Паспорт</button>
             <button class="btn btn-danger btn-sm btn-icon-only" data-delete-field="${field.id}" title="Удалить поле" aria-label="Удалить поле" type="button">
               ${INLINE_ICONS.trash}
@@ -509,10 +521,17 @@ export class ApiGisMap {
       poly.bindPopup(popupContent);
       poly.on('popupopen', () => {
         const calcBtn = document.querySelector(`[data-map-calc="${field.id}"]`);
+        const verifyBtn = document.querySelector(`[data-map-verify="${field.id}"]`);
         const passBtn = document.querySelector(`[data-map-passport="${field.id}"]`);
         const delBtn = document.querySelector(`[data-delete-field="${field.id}"]`);
         if (calcBtn && this.callbacks.onOpenInCalculator) {
           calcBtn.onclick = () => this.callbacks.onOpenInCalculator(field.id);
+        }
+        if (verifyBtn && this.callbacks.onVerifyLand) {
+          verifyBtn.onclick = () => {
+            poly.closePopup();
+            this.callbacks.onVerifyLand(field.id);
+          };
         }
         if (passBtn && this.callbacks.onOpenPassport) {
           passBtn.onclick = () => this.callbacks.onOpenPassport(field.id);

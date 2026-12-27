@@ -9,7 +9,8 @@ import {
   INITIAL_FIELDS,
   INITIAL_APIARIES,
   INITIAL_SATURN_TREATMENTS,
-} from './data.js?v=17';
+  DEMO_ACCOUNTS_INFO,
+} from './data.js?v=19';
 import {
   ApiGisMap,
   analyzeSpatialCoverage,
@@ -18,13 +19,38 @@ import {
   polygonCentroid,
   haversineKm,
   isPointInWindPlume,
-} from './map.js?v=17';
+} from './map.js?v=19';
 import {
   calculateDualEconomics,
   evaluateMeteoConditions,
   fetchClusterWeather,
   formatWindDirection,
-} from './calculator.js?v=17';
+} from './calculator.js?v=19';
+import {
+  initBackend,
+  getBackendMode,
+  getCurrentUser,
+  registerUser,
+  loginUser,
+  logoutUser,
+  requestPasswordReset,
+  completePasswordReset,
+  loadClusterState,
+  saveField,
+  deleteField,
+  saveApiary,
+  deleteApiary,
+  saveTreatment,
+  deleteTreatment,
+  signContract,
+  resetDemoData,
+  parseLandDocumentFile,
+  submitLandDocument,
+  reviewLandDocument,
+  openDocumentFile,
+  buildSampleEgrnXml,
+  validateCadastral,
+} from './db.js?v=19';
 
 let nextTreatmentSeq = 413;
 
@@ -46,6 +72,7 @@ const state = {
   fields: structuredClone(INITIAL_FIELDS),
   apiaries: structuredClone(INITIAL_APIARIES),
   treatments: structuredClone(INITIAL_SATURN_TREATMENTS),
+  documents: [],
   signedContracts: new Set(['fld-1', 'fld-2']),
   wind: {
     directionDeg: 135,
@@ -59,6 +86,10 @@ const state = {
     lon: CLUSTER_CENTER.lon,
   },
   activePassportFieldId: null,
+  activeVerifyFieldId: null,
+  pendingVerifyParsed: null,
+  pendingVerifyFile: null,
+  resetTargetEmail: '',
   lastAnalysis: null,
 };
 
@@ -157,11 +188,458 @@ function refreshAll() {
   const lotsBadge = document.getElementById('tab-lots-count');
   if (lotsBadge) lotsBadge.textContent = `${state.fields.length}`;
 
+  const pendingCount = state.fields.filter((f) => f.verificationStatus === 'pending').length;
+  const landBadge = document.getElementById('tab-land-pending');
+  if (landBadge) landBadge.textContent = `${pendingCount}`;
+
   renderSpatialSidebar(analysis);
   renderExchangeGrid(analysis);
+  renderLandTab();
   if (gisMap) {
     gisMap.render(analysis, state.treatments, state.wind);
   }
+}
+
+/* ==================== АВТОРИЗАЦИЯ И БАЗА ДАННЫХ ==================== */
+
+function getRoleLabel(role) {
+  if (role === 'moderator') return 'Модератор ЕГРН';
+  if (role === 'beekeeper') return 'Пчеловод';
+  return 'Владелец поля';
+}
+
+function getLandStatusMeta(status) {
+  if (status === 'verified') {
+    return { label: 'ЕГРН подтверждён', cls: 'status-text', isVerified: true };
+  }
+  if (status === 'pending') {
+    return { label: 'На проверке', cls: 'status-pill warn', isVerified: false };
+  }
+  if (status === 'rejected') {
+    return { label: 'Отклонён', cls: 'status-pill danger', isVerified: false };
+  }
+  return { label: 'Не подтверждён', cls: 'status-pill warn', isVerified: false };
+}
+
+function getDocKindLabel(kind) {
+  const map = {
+    egrn_xml: 'Выписка ЕГРН (XML)',
+    egrn_pdf: 'Выписка ЕГРН (PDF)',
+    lease_agreement: 'Договор аренды',
+    ownership_scan: 'Скан документа',
+  };
+  return map[kind] || 'Документ на участок';
+}
+
+function formatBytes(bytes) {
+  const n = Number(bytes) || 0;
+  if (n < 1024) return `${n} Б`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} КБ`;
+  return `${(n / (1024 * 1024)).toFixed(2)} МБ`;
+}
+
+function downloadSampleXml(field) {
+  const target = field || state.fields.find((f) => f.verificationStatus !== 'verified') || state.fields[0];
+  const xmlText = buildSampleEgrnXml(target);
+  const blob = new Blob([xmlText], { type: 'application/xml;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const safeCad = (target?.cadastral || 'sample').replace(/[^\d]/g, '_');
+  a.href = url;
+  a.download = `egrn_sample_${safeCad}.xml`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  showToast(`Скачан образец XML выписки ЕГРН для ${target?.cadastral || 'участка'}.`);
+}
+
+function requireAuth(reasonText) {
+  if (getCurrentUser()) return true;
+  openAuthModal('login', reasonText || 'Войдите в аккаунт, чтобы выполнять это действие.');
+  return false;
+}
+
+function renderHeaderAuth() {
+  const area = document.getElementById('header-auth-area');
+  if (!area) return;
+
+  const user = getCurrentUser();
+  if (!user) {
+    area.innerHTML = `
+      <button class="btn btn-header-ghost btn-sm" id="btn-open-login" type="button">
+        ${svgIcon('icon-user')}
+        <span>Войти</span>
+      </button>
+      <button class="btn btn-header-accent btn-sm" id="btn-open-register" type="button">
+        <span>Регистрация</span>
+      </button>
+    `;
+    document.getElementById('btn-open-login').onclick = () => openAuthModal('login');
+    document.getElementById('btn-open-register').onclick = () => openAuthModal('register');
+    return;
+  }
+
+  area.innerHTML = `
+    <div class="header-user-info">
+      <span class="header-user-name">${user.fullName}</span>
+      <span class="header-user-role">${getRoleLabel(user.role)}</span>
+    </div>
+    <button class="btn btn-header-ghost btn-sm" id="btn-header-land" type="button">
+      ${svgIcon('icon-shield')}
+      <span>ЕГРН</span>
+    </button>
+    <button class="btn btn-header-ghost btn-sm" id="btn-logout" type="button">
+      ${svgIcon('icon-logout')}
+      <span>Выйти</span>
+    </button>
+  `;
+  document.getElementById('btn-header-land').onclick = () => switchTab('land');
+  document.getElementById('btn-logout').onclick = async () => {
+    await logoutUser();
+    renderHeaderAuth();
+    renderLandTab();
+    showToast('Вы вышли из аккаунта.');
+  };
+}
+
+function setAuthMessage(errorMsg = '', noticeMsg = '') {
+  const errEl = document.getElementById('auth-error-box');
+  const noteEl = document.getElementById('auth-notice-box');
+  if (errEl) {
+    errEl.textContent = errorMsg;
+    errEl.classList.toggle('hidden', !errorMsg);
+  }
+  if (noteEl) {
+    noteEl.textContent = noticeMsg;
+    noteEl.classList.toggle('hidden', !noticeMsg);
+  }
+}
+
+function setAuthMode(mode) {
+  document.querySelectorAll('.auth-tab').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.authMode === mode);
+  });
+  document.getElementById('auth-login-form').classList.toggle('hidden', mode !== 'login');
+  document.getElementById('auth-register-form').classList.toggle('hidden', mode !== 'register');
+  document.getElementById('auth-reset-form').classList.toggle('hidden', mode !== 'reset');
+  document.getElementById('auth-recovery-confirm').classList.toggle('hidden', mode !== 'recovery');
+
+  const titles = {
+    login: 'Вход в аккаунт',
+    register: 'Регистрация',
+    reset: 'Восстановление доступа',
+    recovery: 'Новый пароль',
+  };
+  document.getElementById('auth-modal-title').textContent = titles[mode] || 'Аккаунт';
+
+  const codeGroup = document.getElementById('reset-code-group');
+  if (codeGroup) {
+    codeGroup.classList.toggle('hidden', getBackendMode() === 'supabase');
+  }
+}
+
+function renderAuthDemoAccounts() {
+  const box = document.getElementById('auth-demo-box');
+  if (!box) return;
+  if (getBackendMode() === 'supabase') {
+    box.classList.add('hidden');
+    return;
+  }
+  box.classList.remove('hidden');
+  box.innerHTML = `
+    <div class="auth-demo-title">Тестовые аккаунты (локальная БД IndexedDB)</div>
+    <div class="auth-demo-list">
+      ${DEMO_ACCOUNTS_INFO.map(
+        (acc) => `
+        <button class="auth-demo-row" type="button" data-demo-email="${acc.email}" data-demo-pass="${acc.pass}">
+          <b>${acc.label}</b>
+          <span>${acc.email}</span>
+        </button>`
+      ).join('')}
+    </div>
+  `;
+  box.querySelectorAll('[data-demo-email]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.getElementById('login-email').value = btn.dataset.demoEmail;
+      document.getElementById('login-password').value = btn.dataset.demoPass;
+    });
+  });
+}
+
+function openAuthModal(mode = 'login', noticeText = '') {
+  renderAuthDemoAccounts();
+  setAuthMode(mode);
+  setAuthMessage('', noticeText);
+  openModal('auth-modal');
+}
+
+/* ==================== ВКЛАДКА УЧАСТКИ И ЕГРН ==================== */
+
+function renderLandTab() {
+  const indicator = document.getElementById('db-mode-indicator');
+  if (indicator) {
+    indicator.textContent =
+      getBackendMode() === 'supabase'
+        ? 'База данных: Supabase (облако)'
+        : 'База данных: IndexedDB (локально)';
+  }
+
+  const grid = document.getElementById('land-verification-grid');
+  if (!grid) return;
+
+  const filterVal = document.getElementById('filter-land-status')?.value || 'all';
+  const user = getCurrentUser();
+  const isMod = user?.role === 'moderator';
+
+  const items = state.fields.filter((f) => {
+    if (filterVal === 'all') return true;
+    return (f.verificationStatus || 'unverified') === filterVal;
+  });
+
+  if (items.length === 0) {
+    grid.innerHTML = `<div class="panel-card empty-state">Участков с выбранным статусом нет.</div>`;
+    return;
+  }
+
+  grid.innerHTML = items
+    .map((field) => {
+      const crop = CROPS_DB[field.cropId];
+      const statusMeta = getLandStatusMeta(field.verificationStatus);
+      const doc = state.documents.find((d) => d.fieldId === field.id);
+      const [cLat, cLon] = polygonCentroid(field.polygon);
+
+      const docBlock = doc
+        ? `
+          <div class="doc-meta-box">
+            <div><b>${getDocKindLabel(doc.docKind)}:</b> ${doc.fileName} (${formatBytes(doc.fileSize)})</div>
+            ${doc.parsedCadastral ? `<div>Извлечённый кадастр: <b>${doc.parsedCadastral}</b>${doc.parsedAreaHa ? `, ${doc.parsedAreaHa} га` : ''}</div>` : ''}
+            ${doc.parsedHolder ? `<div>Правообладатель: ${doc.parsedHolder}</div>` : ''}
+            <div class="doc-hash">SHA-256: ${doc.fileHashSha256.slice(0, 20)}...</div>
+            ${doc.reviewerComment ? `<div>Комментарий: ${doc.reviewerComment}</div>` : ''}
+          </div>
+        `
+        : `
+          <div class="doc-meta-box">
+            <div>Документ ЕГРН или договор аренды ещё не прикреплён.</div>
+            <div>Размещение пасеки на этом участке заблокировано до проверки.</div>
+          </div>
+        `;
+
+      const actions = [];
+      if (field.verificationStatus !== 'verified' && field.verificationStatus !== 'pending') {
+        actions.push(
+          `<button class="btn btn-primary btn-sm" data-land-verify="${field.id}" type="button">${svgIcon('icon-upload')}<span>Загрузить ЕГРН</span></button>`
+        );
+      } else if (field.verificationStatus === 'pending') {
+        actions.push(
+          `<button class="btn btn-secondary btn-sm" data-land-verify="${field.id}" type="button">${svgIcon('icon-upload')}<span>Заменить файл</span></button>`
+        );
+      }
+
+      if (doc) {
+        actions.push(
+          `<button class="btn btn-secondary btn-sm" data-doc-open="${doc.id}" type="button">${svgIcon('icon-file')}<span>Открыть файл</span></button>`
+        );
+      }
+
+      if (isMod && doc && field.verificationStatus === 'pending') {
+        actions.push(
+          `<button class="btn btn-primary btn-sm" data-doc-approve="${doc.id}" data-doc-field="${field.id}" type="button">${svgIcon('icon-check')}<span>Подтвердить</span></button>`
+        );
+        actions.push(
+          `<button class="btn btn-danger btn-sm" data-doc-reject="${doc.id}" data-doc-field="${field.id}" type="button">${svgIcon('icon-close')}<span>Отклонить</span></button>`
+        );
+      }
+
+      if (field.verificationStatus === 'verified') {
+        actions.push(
+          `<button class="btn btn-primary btn-sm" data-land-place="${field.id}" data-lat="${cLat}" data-lon="${cLon}" type="button">${svgIcon('icon-plus')}<span>Поставить пасеку</span></button>`
+        );
+      }
+
+      actions.push(
+        `<button class="btn btn-secondary btn-sm" data-land-focus="${cLat},${cLon}" type="button">${svgIcon('icon-map')}<span>На карте</span></button>`
+      );
+
+      return `
+        <article class="land-card">
+          <div>
+            <div class="lot-card-head">
+              <span class="lot-crop-tag">${crop?.shortName || 'Культура'}, ${field.areaHa} га</span>
+              <span class="${statusMeta.cls}">${statusMeta.label}</span>
+            </div>
+            <h3 class="lot-title">${field.name}</h3>
+            <div class="lot-sub">${field.farm}, кадастр ${field.cadastral}</div>
+            ${docBlock}
+          </div>
+          <div class="lot-actions">${actions.join('')}</div>
+        </article>
+      `;
+    })
+    .join('');
+
+  grid.querySelectorAll('[data-land-verify]').forEach((btn) => {
+    btn.addEventListener('click', () => openVerifyLandModal(btn.dataset.landVerify));
+  });
+  grid.querySelectorAll('[data-doc-open]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const doc = state.documents.find((d) => d.id === btn.dataset.docOpen);
+      try {
+        await openDocumentFile(doc);
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+  });
+  grid.querySelectorAll('[data-doc-approve]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      try {
+        await reviewLandDocument({
+          docId: btn.dataset.docApprove,
+          fieldId: btn.dataset.docField,
+          decision: 'verified',
+          comment: 'Право на землю подтверждено модератором',
+        });
+        await reloadClusterFromDb();
+        showToast('Участок подтверждён. Теперь на нём можно размещать пасеку.');
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+  });
+  grid.querySelectorAll('[data-doc-reject]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      try {
+        await reviewLandDocument({
+          docId: btn.dataset.docReject,
+          fieldId: btn.dataset.docField,
+          decision: 'rejected',
+          comment: 'Несовпадение данных или нечитаемый документ',
+        });
+        await reloadClusterFromDb();
+        showToast('Заявка отклонена.');
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+  });
+  grid.querySelectorAll('[data-land-place]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (!requireAuth('Войдите в аккаунт, чтобы разместить пасеку.')) return;
+      openApiaryModal({
+        lat: Number(btn.dataset.lat),
+        lon: Number(btn.dataset.lon),
+      });
+      const sel = document.getElementById('ap-field');
+      if (sel) sel.value = btn.dataset.landPlace;
+      checkLandVerificationForApiary(btn.dataset.lat, btn.dataset.lon);
+    });
+  });
+  grid.querySelectorAll('[data-land-focus]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const [lat, lon] = btn.dataset.landFocus.split(',').map(Number);
+      switchTab('gis');
+      setTimeout(() => gisMap?.focusPoint(lat, lon, 13), 120);
+    });
+  });
+}
+
+function openVerifyLandModal(fieldId) {
+  if (!requireAuth('Войдите в аккаунт, чтобы загрузить документ ЕГРН.')) return;
+  const field = state.fields.find((f) => f.id === fieldId);
+  if (!field) return;
+
+  state.activeVerifyFieldId = fieldId;
+  state.pendingVerifyParsed = null;
+  state.pendingVerifyFile = null;
+
+  document.getElementById('vl-field-id').value = field.id;
+  document.getElementById('vl-cadastral').value = field.cadastral;
+  document.getElementById('vl-file').value = '';
+  document.getElementById('vl-parse-preview').classList.add('hidden');
+  document.getElementById('vl-parse-preview').innerHTML = '';
+  document.getElementById('vl-error-box').classList.add('hidden');
+  document.getElementById('vl-error-box').textContent = '';
+
+  const statusMeta = getLandStatusMeta(field.verificationStatus);
+  document.getElementById('vl-field-summary').innerHTML = `
+    <div><b>Участок:</b> ${field.name} (${field.areaHa} га)</div>
+    <div><b>Хозяйство:</b> ${field.farm}</div>
+    <div><b>Текущий статус:</b> ${statusMeta.label}</div>
+  `;
+
+  openModal('verify-land-modal');
+}
+
+async function reloadClusterFromDb() {
+  const loaded = await loadClusterState();
+  state.fields = loaded.fields;
+  state.apiaries = loaded.apiaries;
+  state.treatments = loaded.treatments;
+  state.signedContracts = loaded.signedContracts;
+  state.documents = loaded.documents;
+  populateApiaryFieldSelect();
+  refreshAll();
+}
+
+function findUnverifiedFieldAtPoint(lat, lon) {
+  const numLat = Number(lat);
+  const numLon = Number(lon);
+  if (!Number.isFinite(numLat) || !Number.isFinite(numLon)) return null;
+  for (const f of state.fields) {
+    if (f.verificationStatus === 'verified') continue;
+    const [cLat, cLon] = polygonCentroid(f.polygon);
+    if (haversineKm(numLat, numLon, cLat, cLon) <= 0.65) {
+      return f;
+    }
+  }
+  return null;
+}
+
+function checkLandVerificationForApiary(lat, lon) {
+  const gateEl = document.getElementById('ap-land-gate');
+  const saveBtn = document.getElementById('btn-save-apiary');
+  if (!gateEl || !saveBtn) return true;
+
+  const assignedId = document.getElementById('ap-field')?.value;
+  let blockedField = null;
+  if (assignedId) {
+    const f = state.fields.find((x) => x.id === assignedId);
+    if (f && f.verificationStatus !== 'verified') {
+      blockedField = f;
+    }
+  } else {
+    blockedField = findUnverifiedFieldAtPoint(lat, lon);
+  }
+
+  if (!blockedField) {
+    saveBtn.disabled = false;
+    gateEl.innerHTML = assignedId
+      ? `<div class="info-banner neutral">${svgIcon('icon-shield')}<span>Право на выбранный участок подтверждено (ЕГРН).</span></div>`
+      : '';
+    return true;
+  }
+
+  saveBtn.disabled = true;
+  const meta = getLandStatusMeta(blockedField.verificationStatus);
+  gateEl.innerHTML = `
+    <div class="info-banner warn" style="flex-direction:column;align-items:flex-start;">
+      <div style="display:flex;align-items:center;gap:6px;font-weight:600;">
+        ${svgIcon('icon-lock')}
+        <span>Размещение пасеки заблокировано: ${blockedField.name}</span>
+      </div>
+      <div>Кадастр ${blockedField.cadastral}, статус: <b>${meta.label}</b>. Сначала подтвердите право на землю выпиской ЕГРН или договором аренды.</div>
+      <div class="gate-actions">
+        <button class="btn btn-primary btn-sm" type="button" id="btn-gate-verify">
+          ${svgIcon('icon-upload')}
+          <span>Подтвердить участок (ЕГРН)</span>
+        </button>
+      </div>
+    </div>
+  `;
+  document.getElementById('btn-gate-verify').onclick = () => openVerifyLandModal(blockedField.id);
+  return false;
 }
 
 function renderSpatialSidebar(analysis) {
@@ -633,6 +1111,10 @@ function openContactModal(fieldId) {
   };
 
   document.getElementById('btn-contact-go-map').onclick = () => {
+    if (field.verificationStatus !== 'verified') {
+      openVerifyLandModal(field.id);
+      return;
+    }
     closeAllModals();
     switchTab('gis');
     setTimeout(() => {
@@ -852,61 +1334,93 @@ function openApiaryModal({ apiary = null, lat = null, lon = null } = {}) {
     : 'Поставить пасеку';
 
   updateApiarySafetyPreview(targetLat, targetLon);
+  checkLandVerificationForApiary(targetLat, targetLon);
   openModal('apiary-modal');
 }
 
 function openFieldModal(lat, lon) {
+  if (!requireAuth('Войдите в аккаунт, чтобы добавить участок.')) return;
   const idx = state.fields.length + 1;
   document.getElementById('nf-name').value = `Поле №${idx} Новое`;
-  document.getElementById('nf-farm').value = 'КФХ «Урожай»';
+  document.getElementById('nf-farm').value = getCurrentUser()?.organization || 'КФХ «Урожай»';
   document.getElementById('nf-lat').value = Number((lat ?? CLUSTER_CENTER.lat).toFixed(4));
   document.getElementById('nf-lon').value = Number((lon ?? CLUSTER_CENTER.lon).toFixed(4));
   openModal('add-field-modal');
 }
 
 function openTreatmentModal(lat, lon) {
+  if (!requireAuth('Войдите в аккаунт, чтобы добавить зону СЗР.')) return;
   document.getElementById('tr-lat').value = Number((lat ?? CLUSTER_CENTER.lat).toFixed(4));
   document.getElementById('tr-lon').value = Number((lon ?? CLUSTER_CENTER.lon).toFixed(4));
   openModal('treatment-modal');
 }
 
-function deleteApiaryById(apiaryId) {
+async function deleteApiaryById(apiaryId) {
+  if (!requireAuth('Войдите в аккаунт, чтобы удалить пасеку.')) return;
   const target = state.apiaries.find((a) => a.id === apiaryId);
   if (!target) return;
-  state.apiaries = state.apiaries.filter((a) => a.id !== apiaryId);
-  document.getElementById('apiary-modal').classList.add('hidden');
-  refreshAll();
-  showToast(`Пасека «${target.name}» удалена с карты, покрытие полей пересчитано.`);
+  try {
+    await deleteApiary(apiaryId);
+    state.apiaries = state.apiaries.filter((a) => a.id !== apiaryId);
+    document.getElementById('apiary-modal').classList.add('hidden');
+    refreshAll();
+    showToast(`Пасека «${target.name}» удалена с карты, покрытие пересчитано.`);
+  } catch (err) {
+    showToast(err.message);
+  }
 }
 
-function deleteFieldById(fieldId) {
+async function deleteFieldById(fieldId) {
+  if (!requireAuth('Войдите в аккаунт, чтобы удалить участок.')) return;
   const target = state.fields.find((f) => f.id === fieldId);
   if (!target) return;
-  state.fields = state.fields.filter((f) => f.id !== fieldId);
-  state.signedContracts.delete(fieldId);
-  populateApiaryFieldSelect();
-  refreshAll();
-  showToast(`Поле «${target.name}» удалено с карты.`);
+  try {
+    await deleteField(fieldId);
+    state.fields = state.fields.filter((f) => f.id !== fieldId);
+    state.signedContracts.delete(fieldId);
+    state.documents = state.documents.filter((d) => d.fieldId !== fieldId);
+    populateApiaryFieldSelect();
+    refreshAll();
+    showToast(`Поле «${target.name}» удалено с карты.`);
+  } catch (err) {
+    showToast(err.message);
+  }
 }
 
-function deleteTreatmentById(trId) {
+async function deleteTreatmentById(trId) {
+  if (!requireAuth('Войдите в аккаунт, чтобы удалить зону СЗР.')) return;
   const target = state.treatments.find((t) => t.id === trId);
   if (!target) return;
-  state.treatments = state.treatments.filter((t) => t.id !== trId);
-  refreshAll();
-  showToast(`Зона химобработки ${target.saturnNumber} убрана с карты.`);
+  try {
+    await deleteTreatment(trId);
+    state.treatments = state.treatments.filter((t) => t.id !== trId);
+    refreshAll();
+    showToast(`Зона химобработки ${target.saturnNumber} убрана с карты.`);
+  } catch (err) {
+    showToast(err.message);
+  }
 }
 
-function resetDemoScenario() {
-  state.fields = structuredClone(INITIAL_FIELDS);
-  state.apiaries = structuredClone(INITIAL_APIARIES);
-  state.treatments = structuredClone(INITIAL_SATURN_TREATMENTS);
-  state.signedContracts = new Set(['fld-1', 'fld-2']);
-  startPlacementMode(null);
-  populateApiaryFieldSelect();
-  refreshAll();
-  gisMap?.focusPoint(CLUSTER_CENTER.lat, CLUSTER_CENTER.lon, CLUSTER_CENTER.zoom);
-  showToast('Демо-сценарий восстановлен.');
+async function resetDemoScenario() {
+  try {
+    if (getBackendMode() === 'local') {
+      const loaded = await resetDemoData();
+      state.fields = loaded.fields;
+      state.apiaries = loaded.apiaries;
+      state.treatments = loaded.treatments;
+      state.signedContracts = loaded.signedContracts;
+      state.documents = loaded.documents;
+    } else {
+      await reloadClusterFromDb();
+    }
+    startPlacementMode(null);
+    populateApiaryFieldSelect();
+    refreshAll();
+    gisMap?.focusPoint(CLUSTER_CENTER.lat, CLUSTER_CENTER.lon, CLUSTER_CENTER.zoom);
+    showToast('Демо-сценарий восстановлен.');
+  } catch (err) {
+    showToast(err.message);
+  }
 }
 
 /* ==================== НАВИГАЦИЯ И СОБЫТИЯ ==================== */
@@ -967,9 +1481,169 @@ function bindEvents() {
   document.getElementById('btn-cancel-placement').addEventListener('click', () => startPlacementMode(null));
   document.getElementById('btn-reset-demo').addEventListener('click', resetDemoScenario);
 
-  // Фильтры биржи
+  // Фильтры биржи и ЕГРН
   document.getElementById('filter-crop').addEventListener('change', () => renderExchangeGrid(state.lastAnalysis));
   document.getElementById('filter-status').addEventListener('change', () => renderExchangeGrid(state.lastAnalysis));
+  document.getElementById('filter-land-status')?.addEventListener('change', renderLandTab);
+  document.getElementById('btn-download-sample-xml')?.addEventListener('click', () => downloadSampleXml());
+  document.getElementById('btn-land-add-field')?.addEventListener('click', () => startPlacementMode('field'));
+  document.getElementById('btn-vl-sample-xml')?.addEventListener('click', () => {
+    const f = state.fields.find((x) => x.id === state.activeVerifyFieldId);
+    downloadSampleXml(f);
+  });
+
+  // Авторизация и восстановление пароля
+  document.querySelectorAll('.auth-tab').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      setAuthMessage('', '');
+      setAuthMode(btn.dataset.authMode);
+    });
+  });
+
+  document.getElementById('auth-login-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    setAuthMessage('', '');
+    try {
+      const user = await loginUser({
+        email: document.getElementById('login-email').value,
+        password: document.getElementById('login-password').value,
+      });
+      await reloadClusterFromDb();
+      renderHeaderAuth();
+      closeAllModals();
+      showToast(`Вход выполнен: ${user.fullName} (${getRoleLabel(user.role)}).`);
+    } catch (err) {
+      setAuthMessage(err.message);
+    }
+  });
+
+  document.getElementById('auth-register-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    setAuthMessage('', '');
+    try {
+      const res = await registerUser({
+        fullName: document.getElementById('reg-name').value,
+        role: document.getElementById('reg-role').value,
+        phone: document.getElementById('reg-phone').value,
+        organization: document.getElementById('reg-org').value,
+        inn: document.getElementById('reg-inn').value,
+        email: document.getElementById('reg-email').value,
+        password: document.getElementById('reg-password').value,
+      });
+      if (res.needsEmailConfirm) {
+        setAuthMessage('', 'Письмо с подтверждением отправлено на почту. После перехода войдите в аккаунт.');
+        return;
+      }
+      await reloadClusterFromDb();
+      renderHeaderAuth();
+      closeAllModals();
+      showToast(`Аккаунт создан: ${res.user.fullName}.`);
+    } catch (err) {
+      setAuthMessage(err.message);
+    }
+  });
+
+  document.getElementById('auth-reset-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    setAuthMessage('', '');
+    try {
+      const email = document.getElementById('reset-email').value.trim().toLowerCase();
+      const res = await requestPasswordReset(email);
+      state.resetTargetEmail = email;
+      if (res.mode === 'supabase') {
+        setAuthMessage('', 'Ссылка для сброса пароля отправлена на вашу почту.');
+      } else {
+        setAuthMode('recovery');
+        setAuthMessage('', `Локальный режим IndexedDB: код восстановления ${res.demoCode} (действует 15 мин).`);
+      }
+    } catch (err) {
+      setAuthMessage(err.message);
+    }
+  });
+
+  document.getElementById('auth-recovery-confirm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    setAuthMessage('', '');
+    try {
+      await completePasswordReset({
+        email: state.resetTargetEmail,
+        code: document.getElementById('reset-code').value,
+        newPassword: document.getElementById('reset-new-password').value,
+      });
+      setAuthMode('login');
+      document.getElementById('login-email').value = state.resetTargetEmail;
+      setAuthMessage('', 'Пароль обновлён. Войдите с новым паролем.');
+    } catch (err) {
+      setAuthMessage(err.message);
+    }
+  });
+
+  // Загрузка и автопарсинг документа ЕГРН
+  document.getElementById('vl-file').addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    const preview = document.getElementById('vl-parse-preview');
+    const errBox = document.getElementById('vl-error-box');
+    errBox.classList.add('hidden');
+    state.pendingVerifyFile = null;
+    state.pendingVerifyParsed = null;
+
+    if (!file) {
+      preview.classList.add('hidden');
+      return;
+    }
+
+    try {
+      const expected = document.getElementById('vl-cadastral').value;
+      const parsed = await parseLandDocumentFile(file, expected);
+      state.pendingVerifyFile = file;
+      state.pendingVerifyParsed = parsed;
+
+      const mismatch = parsed.parsedCadastral && expected && !parsed.cadastralMatches;
+      preview.className = `doc-preview-box ${mismatch ? 'warn' : ''}`;
+      preview.innerHTML = `
+        <div><b>Файл:</b> ${parsed.fileName} (${formatBytes(parsed.fileSize)})</div>
+        <div><b>Проверка:</b> ${parsed.parseSummary}</div>
+        ${parsed.parsedAreaHa ? `<div><b>Площадь из документа:</b> ${parsed.parsedAreaHa} га</div>` : ''}
+        ${parsed.parsedHolder ? `<div><b>Правообладатель:</b> ${parsed.parsedHolder}</div>` : ''}
+        ${mismatch ? '<div><b>Внимание:</b> кадастр в файле отличается от указанного в форме.</div>' : ''}
+        <div class="doc-hash">SHA-256: ${parsed.fileHashSha256}</div>
+      `;
+      preview.classList.remove('hidden');
+    } catch (err) {
+      preview.classList.add('hidden');
+      errBox.textContent = err.message;
+      errBox.classList.remove('hidden');
+    }
+  });
+
+  document.getElementById('verify-land-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errBox = document.getElementById('vl-error-box');
+    errBox.classList.add('hidden');
+
+    const fieldId = document.getElementById('vl-field-id').value;
+    const cadastralNumber = document.getElementById('vl-cadastral').value.trim();
+    const docKind = document.getElementById('vl-doc-kind').value;
+    const file = state.pendingVerifyFile || document.getElementById('vl-file').files?.[0];
+
+    if (!validateCadastral(cadastralNumber)) {
+      errBox.textContent = 'Неверный формат кадастрового номера (пример: 57:20:0060209:308).';
+      errBox.classList.remove('hidden');
+      return;
+    }
+
+    try {
+      const parsedMeta = state.pendingVerifyParsed || (await parseLandDocumentFile(file, cadastralNumber));
+      await submitLandDocument({ fieldId, cadastralNumber, docKind, file, parsedMeta });
+      await reloadClusterFromDb();
+      closeAllModals();
+      switchTab('land');
+      showToast('Документ отправлен на проверку модератору ЕГРН.');
+    } catch (err) {
+      errBox.textContent = err.message;
+      errBox.classList.remove('hidden');
+    }
+  });
 
   document.querySelectorAll('[data-close-modal]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -987,45 +1661,61 @@ function bindEvents() {
     if (e.key === 'Escape') closeAllModals();
   });
 
-  document.getElementById('add-field-form').addEventListener('submit', (e) => {
+  document.getElementById('add-field-form').addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (!requireAuth('Войдите в аккаунт, чтобы добавить участок.')) return;
     const cropId = document.getElementById('nf-crop').value;
     const areaHa = Math.max(5, Number(document.getElementById('nf-area').value));
     const feePerHiveRub = Number(document.getElementById('nf-fee').value);
     const centerLat = Number(Number(document.getElementById('nf-lat').value).toFixed(4));
     const centerLon = Number(Number(document.getElementById('nf-lon').value).toFixed(4));
+    const cadastral = document.getElementById('nf-cadastral').value.trim();
+
+    if (!validateCadastral(cadastral)) {
+      showToast('Неверный формат кадастрового номера (пример: 57:20:0060209:308).');
+      return;
+    }
 
     const newField = {
       id: `fld-${Date.now()}`,
       name: document.getElementById('nf-name').value.trim(),
       farm: document.getElementById('nf-farm').value.trim(),
       agronomist: document.getElementById('nf-agronomist').value.trim(),
-      phone: '+7 (910) 300-44-12',
-      cadastral: document.getElementById('nf-cadastral').value.trim(),
+      phone: getCurrentUser()?.phone || '+7 (910) 300-44-12',
+      cadastral,
       cropId,
       areaHa,
       bloomStart: document.getElementById('nf-bloom-start').value || '2026-06-12',
       bloomEnd: document.getElementById('nf-bloom-end').value || '2026-07-05',
       feePerHiveRub,
       pesticideSilenceConfirmed: document.getElementById('nf-silence').checked,
+      ownerEmail: getCurrentUser()?.email || '',
+      verificationStatus: 'unverified',
+      verificationNote: 'Требуется загрузка документа ЕГРН',
       nightAccessRoad: 'Полевой съезд с южной стороны лесополосы',
       polygon: buildFieldPolygonFromCenter(centerLat, centerLon, areaHa),
     };
 
-    state.fields.unshift(newField);
-    populateApiaryFieldSelect();
-    document.getElementById('add-field-modal').classList.add('hidden');
-    e.target.reset();
-    refreshAll();
-    const [cLat, cLon] = polygonCentroid(newField.polygon);
-    switchTab('gis');
-    gisMap.focusPoint(cLat, cLon, 13);
-    showToast(`Поле «${newField.name}» (${areaHa} га) добавлено на карту и биржу.`);
+    try {
+      await saveField(newField);
+      state.fields.unshift(newField);
+      populateApiaryFieldSelect();
+      document.getElementById('add-field-modal').classList.add('hidden');
+      e.target.reset();
+      refreshAll();
+      const [cLat, cLon] = polygonCentroid(newField.polygon);
+      switchTab('gis');
+      gisMap.focusPoint(cLat, cLon, 13);
+      showToast(`Участок «${newField.name}» добавлен. Загрузите ЕГРН, чтобы ставить на него пасеку.`);
+    } catch (err) {
+      showToast(err.message);
+    }
   });
 
   // Добавление новой зоны химобработки (ФГИС Сатурн)
-  document.getElementById('treatment-form').addEventListener('submit', (e) => {
+  document.getElementById('treatment-form').addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (!requireAuth('Войдите в аккаунт, чтобы добавить обработку.')) return;
     const lat = Number(Number(document.getElementById('tr-lat').value).toFixed(4));
     const lon = Number(Number(document.getElementById('tr-lon').value).toFixed(4));
     const hazardClass = Number(document.getElementById('tr-hazard').value);
@@ -1050,21 +1740,26 @@ function bindEvents() {
       polygon: buildFieldPolygonFromCenter(lat, lon, 110),
     };
 
-    state.treatments.push(tr);
-    document.getElementById('treatment-modal').classList.add('hidden');
-    refreshAll();
-    gisMap?.focusPoint(lat, lon, 12);
-    showToast(`Зона СЗР ${tr.saturnNumber} добавлена. Буфер 7 км и шлейф пересчитаны.`);
+    try {
+      await saveTreatment(tr);
+      state.treatments.push(tr);
+      document.getElementById('treatment-modal').classList.add('hidden');
+      refreshAll();
+      gisMap?.focusPoint(lat, lon, 12);
+      showToast(`Зона СЗР ${tr.saturnNumber} сохранена в базе. Буфер 7 км пересчитан.`);
+    } catch (err) {
+      showToast(err.message);
+    }
   });
 
   // Форма добавления/редактирования пасеки
   ['ap-lat', 'ap-lon', 'ap-field', 'ap-trailer'].forEach((id) => {
     const evt = id === 'ap-field' ? 'change' : 'input';
     document.getElementById(id).addEventListener(evt, () => {
-      updateApiarySafetyPreview(
-        document.getElementById('ap-lat').value,
-        document.getElementById('ap-lon').value
-      );
+      const lat = document.getElementById('ap-lat').value;
+      const lon = document.getElementById('ap-lon').value;
+      updateApiarySafetyPreview(lat, lon);
+      checkLandVerificationForApiary(lat, lon);
     });
   });
 
@@ -1073,14 +1768,21 @@ function bindEvents() {
     if (id) deleteApiaryById(id);
   });
 
-  document.getElementById('apiary-form').addEventListener('submit', (e) => {
+  document.getElementById('apiary-form').addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (!requireAuth('Войдите в аккаунт, чтобы разместить пасеку.')) return;
     const existingId = document.getElementById('ap-id').value;
     const lat = Number(Number(document.getElementById('ap-lat').value).toFixed(5));
     const lon = Number(Number(document.getElementById('ap-lon').value).toFixed(5));
+
+    if (!checkLandVerificationForApiary(lat, lon)) {
+      return;
+    }
+
     const hivesCount = Math.max(1, Number(document.getElementById('ap-hives').value));
     const trailerType = document.getElementById('ap-trailer').value.trim();
     const payload = {
+      id: existingId || `api-${Date.now()}`,
       name: document.getElementById('ap-name').value.trim(),
       beekeeper: document.getElementById('ap-beekeeper').value.trim(),
       phone: document.getElementById('ap-phone').value.trim(),
@@ -1093,47 +1795,53 @@ function bindEvents() {
       assignedFieldId: document.getElementById('ap-field').value || null,
     };
 
-    if (existingId) {
-      const idx = state.apiaries.findIndex((a) => a.id === existingId);
-      if (idx !== -1) {
-        state.apiaries[idx] = { ...state.apiaries[idx], ...payload };
-      }
-      showToast(`Данные пасеки «${payload.name}» (${hivesCount} ульев) обновлены.`);
-    } else {
-      state.apiaries.push({
-        id: `api-${Date.now()}`,
-        ...payload,
-      });
-      const nearestHazard = state.treatments.find((tr) => haversineKm(lat, lon, tr.lat, tr.lon) <= 7.0);
-      if (nearestHazard) {
-        showToast(
-          `Точок «${payload.name}» добавлен, но попадает в зону 7 км ФГИС «Сатурн» ${nearestHazard.saturnNumber}.`
-        );
+    try {
+      await saveApiary(payload, state.fields);
+      if (existingId) {
+        const idx = state.apiaries.findIndex((a) => a.id === existingId);
+        if (idx !== -1) state.apiaries[idx] = { ...state.apiaries[idx], ...payload };
+        showToast(`Данные пасеки «${payload.name}» (${hivesCount} ульев) сохранены.`);
       } else {
-        showToast(`Точок «${payload.name}» (${hivesCount} ульев) добавлен. Покрытие пересчитано.`);
+        state.apiaries.push(payload);
+        const nearestHazard = state.treatments.find((tr) => haversineKm(lat, lon, tr.lat, tr.lon) <= 7.0);
+        if (nearestHazard) {
+          showToast(
+            `Точок «${payload.name}» добавлен, но попадает в зону 7 км ФГИС «Сатурн» ${nearestHazard.saturnNumber}.`
+          );
+        } else {
+          showToast(`Точок «${payload.name}» (${hivesCount} ульев) сохранён. Покрытие пересчитано.`);
+        }
       }
+      document.getElementById('apiary-modal').classList.add('hidden');
+      refreshAll();
+      gisMap?.focusPoint(lat, lon, 13);
+    } catch (err) {
+      showToast(err.message);
     }
-
-    document.getElementById('apiary-modal').classList.add('hidden');
-    refreshAll();
-    gisMap?.focusPoint(lat, lon, 13);
   });
 
   // Кнопки паспорта
   document.getElementById('btn-print-passport').addEventListener('click', () => window.print());
-  document.getElementById('btn-confirm-contract').addEventListener('click', () => {
+  document.getElementById('btn-confirm-contract').addEventListener('click', async () => {
     if (!state.activePassportFieldId) return;
-    state.signedContracts.add(state.activePassportFieldId);
-    document.getElementById('passport-modal').classList.add('hidden');
-    refreshAll();
-    showToast('Контракт опыления зафиксирован и синхронизирован с картой!');
+    if (!requireAuth('Войдите в аккаунт, чтобы зафиксировать контракт.')) return;
+    try {
+      await signContract(state.activePassportFieldId);
+      state.signedContracts.add(state.activePassportFieldId);
+      document.getElementById('passport-modal').classList.add('hidden');
+      refreshAll();
+      showToast('Контракт опыления сохранён в базе данных.');
+    } catch (err) {
+      showToast(err.message);
+    }
   });
 }
 
-function bootstrap() {
+async function bootstrap() {
   gisMap = new ApiGisMap('gis-map', {
     onOpenInCalculator: openFieldInCalculator,
     onOpenPassport: openPassportModal,
+    onVerifyLand: openVerifyLandModal,
     onMapTargetClick: (mode, lat, lon) => {
       startPlacementMode(null);
       if (mode === 'apiary') {
@@ -1161,10 +1869,22 @@ function bootstrap() {
 
   gisMap.init();
   initCalculatorControls();
-  populateApiaryFieldSelect();
   bindEvents();
+
+  try {
+    await initBackend(() => {
+      openAuthModal('recovery', 'Введите новый пароль для вашего аккаунта.');
+    });
+    await reloadClusterFromDb();
+  } catch (err) {
+    console.error('Ошибка инициализации БД:', err);
+    showToast('Ошибка загрузки базы данных, показаны стартовые данные.');
+    populateApiaryFieldSelect();
+    refreshAll();
+  }
+
+  renderHeaderAuth();
   updateMeteoPanel();
-  refreshAll();
   loadWeatherAt(CLUSTER_CENTER.lat, CLUSTER_CENTER.lon, false);
 }
 
