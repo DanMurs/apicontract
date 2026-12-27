@@ -4,9 +4,16 @@
  * и сектор ветрового сноса пестицидов.
  */
 
-import { CROPS_DB, PESTICIDE_CLASSES, CLUSTER_CENTER } from './data.js?v=16';
+import { CROPS_DB, PESTICIDE_CLASSES, CLUSTER_CENTER } from './data.js?v=17';
 
 const EARTH_RADIUS_KM = 6371;
+
+const INLINE_ICONS = {
+  hive: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2.5 20.5 7.25 20.5 16.75 12 21.5 3.5 16.75 3.5 7.25 12 2.5"/><polygon points="12 7.5 16.2 9.9 16.2 14.1 12 16.5 7.8 14.1 7.8 9.9 12 7.5"/></svg>',
+  hazard: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
+  trash: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>',
+  external: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>',
+};
 
 /**
  * Проверяет, пересекаются ли два календарных интервала (формат YYYY-MM-DD).
@@ -365,7 +372,7 @@ export class ApiGisMap {
     );
 
     osmLayer.addTo(this.map);
-    window.L.control.layers({ '🗺️ Схема дорог и лесополос': osmLayer, '🛰️ Спутник полей': esriSat }).addTo(this.map);
+    window.L.control.layers({ 'Схема дорог и лесополос': osmLayer, 'Спутник полей': esriSat }).addTo(this.map);
 
     this.layers.fields = window.L.layerGroup().addTo(this.map);
     this.layers.flightZones = window.L.layerGroup().addTo(this.map);
@@ -456,48 +463,44 @@ export class ApiGisMap {
       }).addTo(this.layers.fields);
 
       const alertHtml = hasHazard
-        ? `<div style="margin-top:6px;padding:5px 7px;background:#fee2e2;color:#991b1b;border-radius:6px;font-size:12px;">
-            ⚠️ Конфликт по датам и 7-км зоне ФГИС «Сатурн» (№${saturnAlerts[0].treatment.saturnNumber}, ${saturnAlerts[0].distKm.toFixed(1)} км)
+        ? `<div class="map-popup-note danger">
+            Конфликт по датам и зоне 7 км ФГИС «Сатурн» (№${saturnAlerts[0].treatment.saturnNumber}, ${saturnAlerts[0].distKm.toFixed(1)} км).
            </div>`
         : nonOverlappingSaturn.length > 0
-          ? `<div style="margin-top:6px;padding:5px 7px;background:#d1fae5;color:#065f46;border-radius:6px;font-size:12px;">
-              ✅ В 7 км есть СЗР №${nonOverlappingSaturn[0].treatment.saturnNumber} (${nonOverlappingSaturn[0].treatment.dateWindow}), но вне сроков цветения — безопасно
+          ? `<div class="map-popup-note neutral">
+              В 7 км есть СЗР №${nonOverlappingSaturn[0].treatment.saturnNumber} (${nonOverlappingSaturn[0].treatment.dateWindow}), вне сроков цветения.
              </div>`
-          : `<div style="margin-top:6px;padding:5px 7px;background:#d1fae5;color:#065f46;border-radius:6px;font-size:12px;">
-              ✅ Пестицидная тишина подтверждена
+          : `<div class="map-popup-note neutral">
+              Ограничений ФГИС «Сатурн» на период цветения нет.
              </div>`;
 
       const compHtml = hasCompetition
-        ? `<div style="margin-top:4px;font-size:11px;color:#0369a1;">⚖️ Конкуренция опылителей: пасека делится между одновременно цветущими полями</div>`
+        ? `<div class="map-popup-note warn">Конкуренция опылителей: пасека делится между цветущими полями.</div>`
         : '';
 
       const counterHtml = needsCounterPollination
-        ? `<div style="margin-top:4px;font-size:11px;color:#b45309;">💡 Рекомендуется второй точок на противоположном краю (встречное опыление)</div>`
+        ? `<div class="map-popup-note neutral">Рекомендуется второй точок на противоположном краю поля.</div>`
         : '';
 
       const popupContent = `
-        <div style="min-width:240px;font-family:Inter,sans-serif;">
-          <div style="font-weight:800;font-size:14px;margin-bottom:2px;">${crop.icon} ${field.name}</div>
-          <div style="font-size:12px;color:#526358;margin-bottom:8px;">${field.farm} • Кадастр: ${field.cadastral}</div>
-          <div style="font-size:12.5px;line-height:1.5;">
+        <div class="map-popup">
+          <div class="map-popup-title">${field.name}</div>
+          <div class="map-popup-sub">${field.farm}, кадастр ${field.cadastral}</div>
+          <div class="map-popup-meta">
             <b>Культура:</b> ${crop.name} (${field.areaHa} га)<br/>
-            <b>Цветение:</b> ${field.bloomStart} — ${field.bloomEnd}<br/>
+            <b>Цветение:</b> ${field.bloomStart} - ${field.bloomEnd}<br/>
             <b>Норматив:</b> ${requiredHives} пчелосемей<br/>
-            <b>Долетает с учётом конкуренции:</b> ${effectiveHives} семей (<b>${coveragePct}%</b>)<br/>
-            <b>Ставка:</b> ${field.feePerHiveRub.toLocaleString('ru-RU')} ₽ / улей
+            <b>Долетает:</b> ${effectiveHives} семей (<b>${coveragePct}%</b>)<br/>
+            <b>Ставка:</b> ${field.feePerHiveRub.toLocaleString('ru-RU')} ₽ за улей
           </div>
           ${alertHtml}
           ${compHtml}
           ${counterHtml}
-          <div style="display:flex;gap:6px;margin-top:10px;">
-            <button data-map-calc="${field.id}" style="flex:1;padding:6px 8px;border:none;border-radius:6px;background:#132a1e;color:#fff;font-size:12px;font-weight:600;cursor:pointer;">
-              🧮 В расчёт
-            </button>
-            <button data-map-passport="${field.id}" style="flex:1;padding:6px 8px;border:none;border-radius:6px;background:#f59e0b;color:#132a1e;font-size:12px;font-weight:700;cursor:pointer;">
-              📄 Паспорт
-            </button>
-            <button data-delete-field="${field.id}" title="Удалить поле" style="padding:6px 8px;border:1px solid #fca5a5;border-radius:6px;background:#fee2e2;color:#b91c1c;font-size:12px;font-weight:700;cursor:pointer;">
-              🗑️
+          <div class="map-popup-actions">
+            <button class="btn btn-primary btn-sm" data-map-calc="${field.id}" type="button">Рассчитать</button>
+            <button class="btn btn-secondary btn-sm" data-map-passport="${field.id}" type="button">Паспорт</button>
+            <button class="btn btn-danger btn-sm btn-icon-only" data-delete-field="${field.id}" title="Удалить поле" aria-label="Удалить поле" type="button">
+              ${INLINE_ICONS.trash}
             </button>
           </div>
         </div>
@@ -535,29 +538,30 @@ export class ApiGisMap {
         fillOpacity: 0.48,
       })
         .bindPopup(
-          `<div style="font-family:Inter,sans-serif;min-width:240px;">
-            <div style="font-weight:800;color:#b91c1c;">☢️ ФГИС «Сатурн» №${tr.saturnNumber}</div>
-            <div style="font-size:12px;margin:4px 0;"><b>${tr.farm}</b><br/>Кадастр: ${tr.cadastral}</div>
-            <div style="font-size:12px;line-height:1.45;">
+          `<div class="map-popup">
+            <div class="map-popup-title danger">ФГИС «Сатурн» №${tr.saturnNumber}</div>
+            <div class="map-popup-sub">${tr.farm}, кадастр ${tr.cadastral}</div>
+            <div class="map-popup-meta">
               <b>Культура:</b> ${tr.crop}<br/>
               <b>Препарат:</b> ${tr.pesticideName}<br/>
               <b>Опасность:</b> ${pInfo.title}<br/>
               <b>Буфер по ФЗ-490:</b> ${pInfo.bufferRadiusKm} км<br/>
               <b>Окно:</b> ${tr.dateWindow}
             </div>
-            <div style="margin-top:6px;font-size:11.5px;color:#991b1b;background:#fee2e2;padding:5px;border-radius:6px;">
+            <div class="map-popup-note danger">
               ${pInfo.recommendation}
             </div>
             ${
               tr.sourceUrl
-                ? `<a href="${tr.sourceUrl}" target="_blank" rel="noopener" style="display:block;text-align:center;margin-top:8px;padding:6px 10px;border-radius:6px;background:#f8fafc;border:1px solid #cbd5e1;color:#0f172a;font-size:12px;font-weight:600;text-decoration:none;">
-                    🔗 Проверить оригинал на bee-saturn.ru ↗
+                ? `<a class="btn btn-secondary btn-sm map-popup-link" href="${tr.sourceUrl}" target="_blank" rel="noopener">
+                    ${INLINE_ICONS.external}
+                    <span>Открыть на bee-saturn.ru</span>
                    </a>`
                 : ''
             }
-            <button data-delete-treatment="${tr.id}" style="width:100%;margin-top:6px;padding:6px 10px;border:1px solid #fca5a5;border-radius:6px;background:#fee2e2;color:#b91c1c;font-size:12px;font-weight:700;cursor:pointer;">
-              🗑️ Убрать зону СЗР с карты
-            </button>
+            <div class="map-popup-actions">
+              <button class="btn btn-danger btn-sm" data-delete-treatment="${tr.id}" type="button">Удалить зону СЗР</button>
+            </div>
           </div>`
         )
         .addTo(this.layers.saturnZones);
@@ -586,9 +590,9 @@ export class ApiGisMap {
       // Метка ФГИС
       const satIcon = window.L.divIcon({
         className: '',
-        html: `<div class="saturn-pin">☢️ ${tr.saturnNumber} • ${pInfo.bufferRadiusKm} км</div>`,
-        iconSize: [145, 24],
-        iconAnchor: [72, 12],
+        html: `<div class="saturn-pin">${INLINE_ICONS.hazard}<span>${tr.saturnNumber}, ${pInfo.bufferRadiusKm} км</span></div>`,
+        iconSize: [148, 24],
+        iconAnchor: [74, 12],
       });
       window.L.marker([tr.lat, tr.lon], { icon: satIcon, interactive: false }).addTo(this.layers.saturnZones);
 
@@ -632,39 +636,35 @@ export class ApiGisMap {
 
       const icon = window.L.divIcon({
         className: '',
-        html: `<div class="apiary-pin ${isAtRisk ? 'danger' : ''}">${isAtRisk ? '⚠️' : '🐝'} ${apiary.hivesCount} ульев</div>`,
+        html: `<div class="apiary-pin ${isAtRisk ? 'danger' : ''}">${isAtRisk ? INLINE_ICONS.hazard : INLINE_ICONS.hive}<span>${apiary.hivesCount} ульев</span></div>`,
         iconSize: [96, 26],
         iconAnchor: [48, 13],
       });
 
       const hazardBlock = isAtRisk
-        ? `<div style="margin-top:6px;padding:6px;background:#fee2e2;color:#991b1b;border-radius:6px;font-size:12px;">
-            <b>🚨 Внимание (ФЗ-490):</b> пасека в ${hazards[0].distKm.toFixed(1)} км от обработки ${hazards[0].treatment.saturnNumber}.
-            ${inWindPlume ? '<br/><b>💨 Находится прямо в секторе ветрового сноса!</b>' : ''}
+        ? `<div class="map-popup-note danger">
+            <b>Риск (ФЗ-490):</b> ${hazards[0].distKm.toFixed(1)} км до обработки ${hazards[0].treatment.saturnNumber}.
+            ${inWindPlume ? '<br/><b>В секторе ветрового сноса.</b>' : ''}
             <br/>Изоляция пчёл: ${hazards[0].pInfo.isolationHours} ч.
            </div>`
-        : `<div style="margin-top:6px;padding:5px 7px;background:#d1fae5;color:#065f46;border-radius:6px;font-size:12px;">
-            ✅ Безопасное расположение (за пределами сноса СЗР)
+        : `<div class="map-popup-note neutral">
+            Вне зон СЗР и ветрового сноса.
            </div>`;
 
       const marker = window.L.marker([apiary.lat, apiary.lon], { icon })
         .bindPopup(
-          `<div style="min-width:240px;font-family:Inter,sans-serif;">
-            <div style="font-weight:800;font-size:13.5px;">🐝 ${apiary.name}</div>
-            <div style="font-size:12px;color:#526358;margin-bottom:6px;">${apiary.beekeeper} • Ветпаспорт: ${apiary.vetPassport}</div>
-            <div style="font-size:12.5px;line-height:1.45;">
+          `<div class="map-popup">
+            <div class="map-popup-title">${apiary.name}</div>
+            <div class="map-popup-sub">${apiary.beekeeper}, ветпаспорт ${apiary.vetPassport}</div>
+            <div class="map-popup-meta">
               <b>Мощность:</b> ${apiary.hivesCount} пчелосемей<br/>
-              <b>Транспорт:</b> ${apiary.trailerType}<br/>
+              <b>Размещение:</b> ${apiary.trailerType}<br/>
               <b>Телефон:</b> ${apiary.phone}
             </div>
             ${hazardBlock}
-            <div style="display:flex;gap:6px;margin-top:9px;">
-              <button data-edit-apiary="${apiary.id}" style="flex:1;padding:6px 8px;border:none;border-radius:6px;background:#f59e0b;color:#132a1e;font-size:12px;font-weight:700;cursor:pointer;">
-                ✏️ Изменить
-              </button>
-              <button data-delete-apiary="${apiary.id}" style="padding:6px 10px;border:1px solid #fca5a5;border-radius:6px;background:#fee2e2;color:#b91c1c;font-size:12px;font-weight:700;cursor:pointer;">
-                🗑️ Удалить
-              </button>
+            <div class="map-popup-actions">
+              <button class="btn btn-secondary btn-sm" data-edit-apiary="${apiary.id}" type="button">Изменить</button>
+              <button class="btn btn-danger btn-sm" data-delete-apiary="${apiary.id}" type="button">Удалить</button>
             </div>
           </div>`
         )

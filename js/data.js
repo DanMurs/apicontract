@@ -25,9 +25,8 @@ export const CROPS_DB = {
     nectarKgHa: 45,
     honeyShare: 0.42,
     recommendedFeeRub: 2500,
-    bloomPeriod: '10 июля – 02 августа',
+    bloomPeriod: '10 июля - 02 августа',
     color: '#eab308',
-    icon: '🌻',
   },
   rapeseed: {
     id: 'rapeseed',
@@ -40,9 +39,8 @@ export const CROPS_DB = {
     nectarKgHa: 75,
     honeyShare: 0.40,
     recommendedFeeRub: 2200,
-    bloomPeriod: '18 мая – 10 июня',
+    bloomPeriod: '18 мая - 10 июня',
     color: '#facc15',
-    icon: '🌼',
   },
   buckwheat: {
     id: 'buckwheat',
@@ -55,9 +53,8 @@ export const CROPS_DB = {
     nectarKgHa: 90,
     honeyShare: 0.45,
     recommendedFeeRub: 1800,
-    bloomPeriod: '15 июня – 12 июля',
+    bloomPeriod: '15 июня - 12 июля',
     color: '#ec4899',
-    icon: '🌸',
   },
   mustard: {
     id: 'mustard',
@@ -70,9 +67,8 @@ export const CROPS_DB = {
     nectarKgHa: 65,
     honeyShare: 0.40,
     recommendedFeeRub: 2000,
-    bloomPeriod: '25 мая – 18 июня',
+    bloomPeriod: '25 мая - 18 июня',
     color: '#f59e0b',
-    icon: '🌾',
   },
   orchard: {
     id: 'orchard',
@@ -85,9 +81,8 @@ export const CROPS_DB = {
     nectarKgHa: 30,
     honeyShare: 0.30,
     recommendedFeeRub: 3800,
-    bloomPeriod: '05 мая – 20 мая',
+    bloomPeriod: '05 мая - 20 мая',
     color: '#fb7185',
-    icon: '🍎',
   },
   sainfoin: {
     id: 'sainfoin',
@@ -100,9 +95,8 @@ export const CROPS_DB = {
     nectarKgHa: 120,
     honeyShare: 0.45,
     recommendedFeeRub: 2100,
-    bloomPeriod: '01 июня – 25 июня',
+    bloomPeriod: '01 июня - 25 июня',
     color: '#a855f7',
-    icon: '🪻',
   },
 };
 
@@ -370,7 +364,7 @@ export const INITIAL_SATURN_TREATMENTS = [
     hazardClass: 1,
     startDate: '2026-06-20',
     endDate: '2026-06-24',
-    dateWindow: '20.06.2026 — 24.06.2026 (22:00–04:00)',
+    dateWindow: '20.06.2026 - 24.06.2026 (22:00 - 04:00)',
     lat: 52.904,
     lon: 37.302,
     polygon: [

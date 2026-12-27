@@ -2,10 +2,10 @@
  * Модуль двусторонних агроэкономических расчётов и метеоанализа (Open-Meteo + ΔT).
  */
 
-import { CROPS_DB } from './data.js?v=16';
+import { CROPS_DB } from './data.js?v=17';
 
 /**
- * Расчёт двусторонней экономики опыления (Выгода агронома ↔ Доход пасечника).
+ * Расчёт двусторонней экономики опыления (хозяйство и пасека).
  */
 export function calculateDualEconomics({
   cropId,
@@ -52,11 +52,15 @@ export function calculateDualEconomics({
   let advice = '';
   if (saturationPct < 75) {
     const missing = Math.max(0, requiredHives - safeHives);
-    advice = `⚠️ Недостаточное опыление (${saturationPct}%): хозяйство недополучает урожай. Докупите или привлеките ещё ${missing} пчелосемей до нормы ${requiredHives} семей — прибавка окупается в ${roiPct > 0 ? (grossGainRub / Math.max(1, contractCostRub)).toFixed(1) : '3–5'} раза.`;
+    const payoffPart =
+      contractCostRub > 0 && grossGainRub > 0
+        ? ` Окупаемость расчётной прибавки: ${(grossGainRub / contractCostRub).toFixed(1)}x.`
+        : ` Расчётная прибавка урожая: +${yieldGainTons.toFixed(1)} т.`;
+    advice = `Недостаточное опыление (${saturationPct}%). Привлеките ещё ${missing} пчелосемей до нормы ${requiredHives}.${payoffPart}`;
   } else if (isForageOvercrowded) {
-    advice = `🍯 Внимание на нектарный баланс: для опыления пчёл достаточно, но для товарного медосбора поле прокормит максимум ${optimalForageMaxHives} семей (сейчас ${safeHives}). Выход мёда снижен до ${honeyPerHiveKg.toFixed(1)} кг/улей — компенсируйте пасечнику повышенной ставкой опыления.`;
+    advice = `Превышена нектарная нагрузка: для медосбора поле рассчитано максимум на ${optimalForageMaxHives} семей (сейчас ${safeHives}). Выход мёда снижается до ${honeyPerHiveKg.toFixed(1)} кг на улей, это стоит учесть в ставке.`;
   } else {
-    advice = `✅ Оптимальный баланс Win-Win: поле закрыто на ${Math.min(100, saturationPct)}%, пасека берёт ${honeyPerHiveKg.toFixed(1)} кг/улей товарного мёда без конкуренции. Рекомендуется поставить 2 точка по краям поля для равномерного встречного лёта.`;
+    advice = `Оптимальный баланс: опыление закрыто на ${Math.min(100, saturationPct)}%, прогноз сбора мёда ${honeyPerHiveKg.toFixed(1)} кг на улей. Для равномерного лёта разместите два точка по краям поля.`;
   }
 
   return {
@@ -112,27 +116,27 @@ export function evaluateMeteoConditions(tempC, humidityPct, windSpeedMs, windDir
 
   // Оценка лёта пчёл
   let flightLevel = 'safe';
-  let flightText = '🐝 Лёт пчёл: активное опыление (оптимальные условия)';
+  let flightText = 'Лёт пчёл активный, условия подходят для опыления.';
   if (tempC < 12) {
     flightLevel = 'danger';
-    flightText = '❄️ Лёт пчёл минимальный (температура ниже 12 °C, пчёлы в клубе)';
+    flightText = 'Лёт пчёл минимальный: температура ниже 12 °C.';
   } else if (windSpeedMs > 7.5 || tempC > 34) {
     flightLevel = 'warn';
-    flightText = '💨 Лёт пчёл затруднён (сильный ветер или жара снижают работу на цветках)';
+    flightText = 'Лёт пчёл затруднён: сильный ветер или высокая температура.';
   }
 
   // Оценка риска сноса и испарения пестицидов
   let sprayLevel = 'safe';
-  let sprayText = `💧 Индекс ΔT = ${deltaT.toFixed(1)} °C, ветер ${windSpeedMs.toFixed(1)} м/с: снос пестицидов в пределах нормы.`;
+  let sprayText = `Опрыскивание допустимо: ΔT ${deltaT.toFixed(1)} °C, ветер ${windSpeedMs.toFixed(1)} м/с.`;
   if (windSpeedMs > 4.0) {
     sprayLevel = 'danger';
-    sprayText = `🚨 Запрет опрыскивания! Ветер ${windSpeedMs.toFixed(1)} м/с уносит аэрозольный шлейф на пасеки (направление ${formatWindDirection(windDirDeg)}).`;
+    sprayText = `Опрыскивание не рекомендуется: ветер ${windSpeedMs.toFixed(1)} м/с, снос ${formatWindDirection(windDirDeg)}.`;
   } else if (deltaT > 8.5) {
     sprayLevel = 'warn';
-    sprayText = `⚠️ Высокий ΔT (${deltaT.toFixed(1)} °C): мелкая капля СЗР испаряется в воздухе и дрейфует в шлейфе.`;
+    sprayText = `Высокий ΔT (${deltaT.toFixed(1)} °C): капля испаряется и сносится ветром.`;
   } else if (deltaT < 2.0) {
     sprayLevel = 'warn';
-    sprayText = `⚠️ Низкий ΔT (${deltaT.toFixed(1)} °C): высокая влажность, капля стекает с листа без эффекта.`;
+    sprayText = `Низкий ΔT (${deltaT.toFixed(1)} °C): высокая влажность, препарат стекает с листа.`;
   }
 
   return {

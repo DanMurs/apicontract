@@ -9,7 +9,7 @@ import {
   INITIAL_FIELDS,
   INITIAL_APIARIES,
   INITIAL_SATURN_TREATMENTS,
-} from './data.js?v=16';
+} from './data.js?v=17';
 import {
   ApiGisMap,
   analyzeSpatialCoverage,
@@ -18,13 +18,28 @@ import {
   polygonCentroid,
   haversineKm,
   isPointInWindPlume,
-} from './map.js?v=16';
+} from './map.js?v=17';
 import {
   calculateDualEconomics,
   evaluateMeteoConditions,
   fetchClusterWeather,
   formatWindDirection,
-} from './calculator.js?v=16';
+} from './calculator.js?v=17';
+
+let nextTreatmentSeq = 413;
+
+function svgIcon(id, cls = 'icon') {
+  return `<svg class="${cls}" aria-hidden="true"><use href="#${id}" /></svg>`;
+}
+
+function closeAllModals() {
+  document.querySelectorAll('.modal-backdrop').forEach((el) => el.classList.add('hidden'));
+}
+
+function openModal(modalId) {
+  closeAllModals();
+  document.getElementById(modalId)?.classList.remove('hidden');
+}
 
 const state = {
   activeTab: 'gis',
@@ -160,24 +175,26 @@ function renderSpatialSidebar(analysis) {
     if (!arep.isAtRisk) continue;
     const h = arep.hazards[0];
     parts.push(`
-      <div class="spatial-item hazard" data-focus-lat="${arep.apiary.lat}" data-focus-lon="${arep.apiary.lon}">
-        <div class="spatial-item-top">
-          <span>🚨 ${arep.apiary.name}</span>
-          <span class="status-pill danger">${h.distKm.toFixed(1)} км до СЗР</span>
+      <div class="spatial-item hazard" role="button" tabindex="0" data-focus-lat="${arep.apiary.lat}" data-focus-lon="${arep.apiary.lon}">
+        <div class="spatial-item-body">
+          <div class="spatial-item-top">
+            <span class="spatial-item-title">${arep.apiary.name}</span>
+            <span class="status-pill danger tabular">${h.distKm.toFixed(1)} км до СЗР</span>
+          </div>
+          <div class="spatial-item-hazard-text">
+            Буфер ${h.pInfo.bufferRadiusKm} км, обработка ${h.treatment.saturnNumber}.
+            ${arep.inWindPlume ? '<b>В секторе ветрового сноса.</b>' : `Изоляция ульев: ${h.pInfo.isolationHours} ч.`}
+          </div>
         </div>
-        <div style="color:#991b1b;font-size:0.79rem;">
-          Попадает в буфер ${h.pInfo.bufferRadiusKm} км обработки <b>${h.treatment.saturnNumber}</b>.
-          ${arep.inWindPlume ? '<b>Прямой ветровой снос!</b>' : 'Изоляция ульев: ' + h.pInfo.isolationHours + ' ч.'}
-        </div>
+        ${svgIcon('icon-chevron-right', 'icon row-chevron')}
       </div>
     `);
   }
 
-  // Далее — покрытие полей опылением
+  // Далее покрытие полей опылением (бейджи только для исключений)
   for (const frep of analysis.fieldReports) {
     const {
       field,
-      crop,
       centroid,
       requiredHives,
       effectiveHives,
@@ -188,33 +205,55 @@ function renderSpatialSidebar(analysis) {
     } = frep;
     const isOptimal = coveragePct >= 80;
     const fillColor = isOptimal ? '#10b981' : '#f59e0b';
-    const badgeClass = saturnAlerts.length > 0 ? 'danger' : isOptimal ? 'safe' : 'warn';
-    const badgeText = saturnAlerts.length > 0 ? '⚠️ Риск 7 км' : `${coveragePct}% опылено`;
+
+    const statusHtml =
+      saturnAlerts.length > 0
+        ? `<span class="status-pill danger">Риск 7 км</span>`
+        : !isOptimal
+          ? `<span class="status-pill warn tabular">Дефицит, ${coveragePct}%</span>`
+          : `<span class="status-text tabular">${coveragePct}%</span>`;
+
+    const tags = [];
+    if (hasCompetition) {
+      tags.push('<span class="spatial-tag">Конкуренция</span>');
+    }
+    if (saturnAlerts.length === 0 && nonOverlappingSaturn.length > 0) {
+      tags.push('<span class="spatial-tag">СЗР вне цветения</span>');
+    }
 
     parts.push(`
-      <div class="spatial-item" data-focus-lat="${centroid[0]}" data-focus-lon="${centroid[1]}">
-        <div class="spatial-item-top">
-          <span>${crop.icon} ${field.name}</span>
-          <span class="status-pill ${badgeClass}">${badgeText}</span>
+      <div class="spatial-item" role="button" tabindex="0" data-focus-lat="${centroid[0]}" data-focus-lon="${centroid[1]}">
+        <div class="spatial-item-body">
+          <div class="spatial-item-top">
+            <span class="spatial-item-title">${field.name}</span>
+            ${statusHtml}
+          </div>
+          <div class="spatial-item-meta tabular">
+            ${field.areaHa} га, нужно ${requiredHives} сем., долетает <b>${effectiveHives}</b>
+          </div>
+          ${tags.length > 0 ? `<div class="spatial-item-tags">${tags.join('')}</div>` : ''}
+          <div class="progress-bar-wrap">
+            <div class="progress-bar-fill" style="width:${coveragePct}%;background:${fillColor};"></div>
+          </div>
         </div>
-        <div style="font-size:0.78rem;color:var(--text-muted);">
-          ${field.areaHa} га • нужно ${requiredHives} сем. • долетает: <b>${effectiveHives}</b>
-          ${hasCompetition ? ' <span title="Конкуренция: пасека делится между цветущими полями">⚖️</span>' : ''}
-          ${saturnAlerts.length === 0 && nonOverlappingSaturn.length > 0 ? ' <span title="СЗР рядом вне сроков цветения">📅✓</span>' : ''}
-        </div>
-        <div class="progress-bar-wrap">
-          <div class="progress-bar-fill" style="width:${coveragePct}%;background:${fillColor};"></div>
-        </div>
+        ${svgIcon('icon-chevron-right', 'icon row-chevron')}
       </div>
     `);
   }
 
   container.innerHTML = parts.join('');
   container.querySelectorAll('[data-focus-lat]').forEach((el) => {
-    el.addEventListener('click', () => {
+    const focus = () => {
       const lat = Number(el.dataset.focusLat);
       const lon = Number(el.dataset.focusLon);
       gisMap?.focusPoint(lat, lon, 13);
+    };
+    el.addEventListener('click', focus);
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        focus();
+      }
     });
   });
 }
@@ -230,24 +269,32 @@ function updateMeteoPanel() {
 
   const coordText = `${lat.toFixed(2)}, ${lon.toFixed(2)}`;
   const badge = document.getElementById('meteo-source-badge');
-  badge.textContent = source === 'live' ? `Live (${coordText})` : `Модель (${coordText})`;
-  badge.className = `status-pill ${source === 'live' ? 'safe' : 'warn'}`;
+  if (source === 'live') {
+    badge.textContent = `Open-Meteo, ${coordText}`;
+    badge.className = 'meteo-source';
+  } else {
+    badge.textContent = `Резервная модель, ${coordText}`;
+    badge.className = 'status-pill warn';
+  }
 
   document.getElementById('wind-dir-label').textContent = formatWindDirection(directionDeg);
   document.getElementById('wind-speed-label').textContent = `${speedMs.toFixed(1)} м/с`;
 
+  const flightClass = evalRes.flightLevel === 'safe' ? 'neutral' : evalRes.flightLevel;
+  const sprayClass = evalRes.sprayLevel === 'safe' ? 'neutral' : evalRes.sprayLevel;
+
   const flightEl = document.getElementById('meteo-flight-status');
-  flightEl.innerHTML = `<span class="status-pill ${evalRes.flightLevel}" style="width:100%;justify-content:flex-start;border-radius:8px;padding:7px 10px;">${evalRes.flightText}</span>`;
+  flightEl.innerHTML = `<div class="info-banner ${flightClass}">${evalRes.flightText}</div>`;
 
   const sprayEl = document.getElementById('meteo-spray-status');
-  sprayEl.innerHTML = `<span class="status-pill ${evalRes.sprayLevel}" style="width:100%;justify-content:flex-start;border-radius:8px;padding:7px 10px;">${evalRes.sprayText}</span>`;
+  sprayEl.innerHTML = `<div class="info-banner ${sprayClass}">${evalRes.sprayText}</div>`;
 }
 
 async function loadWeatherAt(lat, lon, notify = false) {
   const btn = document.getElementById('btn-refresh-weather');
   if (btn) {
     btn.disabled = true;
-    btn.textContent = '⏳ Загрузка...';
+    btn.innerHTML = `${svgIcon('icon-refresh')}<span>Загрузка...</span>`;
   }
 
   const live = await fetchClusterWeather(lat, lon);
@@ -273,14 +320,14 @@ async function loadWeatherAt(lat, lon, notify = false) {
 
   if (btn) {
     btn.disabled = false;
-    btn.textContent = '🔄 Погода здесь';
+    btn.innerHTML = `${svgIcon('icon-refresh')}<span>Обновить погоду</span>`;
   }
 
   if (notify) {
     showToast(
       live.source === 'live'
-        ? `🌤️ Погода для (${lat.toFixed(2)}, ${lon.toFixed(2)}): ${live.tempC.toFixed(1)} °C, влажность ${Math.round(live.humidityPct)}%, ветер ${live.windSpeedMs.toFixed(1)} м/с`
-        : `⚠️ Нет связи с Open-Meteo — показана резервная модель для (${lat.toFixed(2)}, ${lon.toFixed(2)}).`
+        ? `Погода обновлена (${lat.toFixed(2)}, ${lon.toFixed(2)}): ${live.tempC.toFixed(1)} °C, влажность ${Math.round(live.humidityPct)}%, ветер ${live.windSpeedMs.toFixed(1)} м/с.`
+        : `Нет связи с Open-Meteo. Показана резервная модель (${lat.toFixed(2)}, ${lon.toFixed(2)}).`
     );
   }
 }
@@ -293,9 +340,9 @@ function initCalculatorControls() {
   const nfCrop = document.getElementById('nf-crop');
 
   Object.values(CROPS_DB).forEach((crop) => {
-    const opt1 = new Option(`${crop.icon} ${crop.name} (${crop.normHivesPerHa} сем/га)`, crop.id);
-    const opt2 = new Option(`${crop.icon} ${crop.shortName}`, crop.id);
-    const opt3 = new Option(`${crop.icon} ${crop.name}`, crop.id);
+    const opt1 = new Option(`${crop.name} (${crop.normHivesPerHa} сем/га)`, crop.id);
+    const opt2 = new Option(crop.shortName, crop.id);
+    const opt3 = new Option(crop.name, crop.id);
     cropSel.appendChild(opt1);
     filterCrop.appendChild(opt2);
     nfCrop.appendChild(opt3);
@@ -360,8 +407,18 @@ function recalcCalculator() {
   document.getElementById('res-bee-total').textContent = `+${formatRub(res.beekeeperTotalIncomeRub)}`;
 
   const satBadge = document.getElementById('calc-saturation-badge');
-  satBadge.textContent = `Насыщение: ${res.saturationPct}%`;
-  satBadge.className = `status-pill ${res.saturationPct >= 80 ? 'safe' : res.saturationPct >= 50 ? 'warn' : 'danger'}`;
+  if (res.saturationPct >= 80 && !res.isForageOvercrowded) {
+    satBadge.textContent = `Норма выполнена, ${res.saturationPct}%`;
+    satBadge.className = 'status-text tabular';
+  } else if (res.saturationPct >= 50) {
+    satBadge.textContent = res.isForageOvercrowded
+      ? `Перегрузка медосбора, ${res.saturationPct}%`
+      : `Дефицит семей, ${res.saturationPct}%`;
+    satBadge.className = 'status-pill warn tabular';
+  } else {
+    satBadge.textContent = `Низкое насыщение, ${res.saturationPct}%`;
+    satBadge.className = 'status-pill danger tabular';
+  }
 
   document.getElementById('calc-advice-box').textContent = res.advice;
 }
@@ -404,7 +461,7 @@ function renderExchangeGrid(analysis) {
   });
 
   if (filtered.length === 0) {
-    grid.innerHTML = `<div class="panel-card" style="padding:24px;grid-column:1/-1;text-align:center;color:var(--text-muted);">
+    grid.innerHTML = `<div class="panel-card empty-state">
       По выбранным фильтрам заявок на опыление не найдено.
     </div>`;
     return;
@@ -424,57 +481,59 @@ function renderExchangeGrid(analysis) {
         honeyPriceRubKg: 240,
       });
 
-      const safetyBadge =
+      const safetyStatus =
         saturnAlerts.length > 0
-          ? `<span class="status-pill danger">⚠️ ФГИС «Сатурн» (${saturnAlerts[0].distKm.toFixed(1)} км)</span>`
+          ? `<span class="status-pill danger">ФГИС «Сатурн», ${saturnAlerts[0].distKm.toFixed(1)} км</span>`
           : field.pesticideSilenceConfirmed
-            ? `<span class="status-pill safe">🛡️ Пестицидная тишина</span>`
-            : `<span class="status-pill warn">⏳ Тишина не подтверждена</span>`;
+            ? `<span class="status-text">Пестицидная тишина</span>`
+            : `<span class="status-pill warn">Тишина не подтверждена</span>`;
 
-      const contractBadge =
+      const contractStatus =
         coveragePct >= 80
-          ? `<span class="status-pill safe">✅ Укомплектовано (${coveragePct}%)</span>`
+          ? `<span class="status-text tabular">Укомплектовано (${coveragePct}%)</span>`
           : isSigned
-            ? `<span class="status-pill warn">🤝 Есть договор (нужно +${deficitHives} сем.)</span>`
-            : `<span class="status-pill warn">Дефицит: ${deficitHives} сем.</span>`;
+            ? `<span class="status-pill warn tabular">Договор, нужно +${deficitHives} сем.</span>`
+            : `<span class="status-pill warn tabular">Дефицит ${deficitHives} сем.</span>`;
 
       return `
-        <article class="lot-card">
+        <article class="lot-card" role="button" tabindex="0" data-card-contact="${field.id}">
           <div>
             <div class="lot-card-head">
-              <span class="lot-crop-tag">${crop.icon} ${crop.shortName} • ${field.areaHa} га</span>
-              ${safetyBadge}
+              <span class="lot-crop-tag">${crop.shortName}, ${field.areaHa} га</span>
+              ${safetyStatus}
             </div>
-            <h4 style="margin:10px 0 3px;font-size:1.05rem;">${field.name}</h4>
-            <div style="font-size:0.82rem;color:var(--text-muted);margin-bottom:10px;">
-              ${field.farm} • Кадастр ${field.cadastral}
-            </div>
+            <h3 class="lot-title">${field.name}</h3>
+            <div class="lot-sub">${field.farm}, кадастр ${field.cadastral}</div>
 
             <div class="lot-meta-grid">
-              <div><span>Цветение</span><b>${field.bloomStart} — ${field.bloomEnd}</b></div>
+              <div><span>Цветение</span><b>${field.bloomStart} - ${field.bloomEnd}</b></div>
               <div><span>Оплата за улей</span><b>${formatRub(field.feePerHiveRub)}</b></div>
-              <div><span>Потребность / в 2 км</span><b>${requiredHives} / ${effectiveHives} сем. (${coveragePct}%)</b></div>
-              <div><span>Доход пасеки (мёд+контракт)</span><b>${formatRub(econ.beekeeperTotalIncomeRub)}</b></div>
+              <div><span>Нужно / в 2 км</span><b>${requiredHives} / ${effectiveHives} сем. (${coveragePct}%)</b></div>
+              <div><span>Доход пасеки</span><b>${formatRub(econ.beekeeperTotalIncomeRub)}</b></div>
             </div>
 
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;font-size:0.8rem;">
-              <span>Прогноз прибавки агроному: <b>+${econ.yieldGainTons.toFixed(1)} т</b></span>
-              ${contractBadge}
+            <div class="lot-summary-row">
+              <span>Прибавка хозяйству: <b class="tabular">+${econ.yieldGainTons.toFixed(1)} т</b></span>
+              ${contractStatus}
             </div>
           </div>
 
           <div class="lot-actions">
-            <button class="btn btn-emerald btn-sm" data-contact-field="${field.id}" type="button">
-              📞 Связаться с хозяйством
+            <button class="btn btn-primary btn-sm" data-contact-field="${field.id}" type="button">
+              ${svgIcon('icon-phone')}
+              <span>Связаться</span>
             </button>
-            <button class="btn btn-amber btn-sm" data-passport="${field.id}" type="button">
-              📄 Паспорт
+            <button class="btn btn-secondary btn-sm" data-passport="${field.id}" type="button">
+              ${svgIcon('icon-file')}
+              <span>Паспорт</span>
             </button>
-            <button class="btn btn-outline btn-sm" data-focus-field="${centroid[0]},${centroid[1]}" type="button">
-              🗺️ Карта
+            <button class="btn btn-secondary btn-sm" data-focus-field="${centroid[0]},${centroid[1]}" type="button">
+              ${svgIcon('icon-map')}
+              <span>На карте</span>
             </button>
-            <button class="btn btn-outline btn-sm" data-calc-field="${field.id}" type="button">
-              🧮
+            <button class="btn btn-secondary btn-sm" data-calc-field="${field.id}" type="button">
+              ${svgIcon('icon-calc')}
+              <span>Рассчитать</span>
             </button>
           </div>
         </article>
@@ -482,21 +541,41 @@ function renderExchangeGrid(analysis) {
     })
     .join('');
 
+  grid.querySelectorAll('[data-card-contact]').forEach((card) => {
+    card.addEventListener('click', () => openContactModal(card.dataset.cardContact));
+    card.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        openContactModal(card.dataset.cardContact);
+      }
+    });
+  });
+
   grid.querySelectorAll('[data-passport]').forEach((btn) => {
-    btn.addEventListener('click', () => openPassportModal(btn.dataset.passport));
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openPassportModal(btn.dataset.passport);
+    });
   });
   grid.querySelectorAll('[data-calc-field]').forEach((btn) => {
-    btn.addEventListener('click', () => openFieldInCalculator(btn.dataset.calcField));
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openFieldInCalculator(btn.dataset.calcField);
+    });
   });
   grid.querySelectorAll('[data-focus-field]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
       const [lat, lon] = btn.dataset.focusField.split(',').map(Number);
       switchTab('gis');
       setTimeout(() => gisMap?.focusPoint(lat, lon, 13), 120);
     });
   });
   grid.querySelectorAll('[data-contact-field]').forEach((btn) => {
-    btn.addEventListener('click', () => openContactModal(btn.dataset.contactField));
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openContactModal(btn.dataset.contactField);
+    });
   });
 }
 
@@ -509,53 +588,52 @@ function openContactModal(fieldId) {
 
   const saturnNote =
     saturnAlerts.length > 0
-      ? `<div class="status-pill danger" style="width:100%;justify-content:flex-start;border-radius:8px;padding:8px 10px;margin-top:10px;">
-          ⚠️ В ${saturnAlerts[0].distKm.toFixed(1)} км запланирована обработка №${saturnAlerts[0].treatment.saturnNumber} (${saturnAlerts[0].treatment.dateWindow}) — обязательно согласуйте график изоляции пчёл!
+      ? `<div class="info-banner danger">
+          В ${saturnAlerts[0].distKm.toFixed(1)} км запланирована обработка №${saturnAlerts[0].treatment.saturnNumber} (${saturnAlerts[0].treatment.dateWindow}). Согласуйте график изоляции пчёл.
          </div>`
-      : `<div class="status-pill safe" style="width:100%;justify-content:flex-start;border-radius:8px;padding:8px 10px;margin-top:10px;">
-          ✅ На период цветения угроз ФГИС «Сатурн» в радиусе 7 км нет.
+      : `<div class="info-banner neutral">
+          На период цветения угроз ФГИС «Сатурн» в радиусе 7 км нет.
          </div>`;
 
   document.getElementById('contact-content').innerHTML = `
-    <div style="background:#fafcfa;border:1px solid var(--border-color);border-radius:12px;padding:14px;margin-bottom:14px;">
-      <div style="font-size:0.78rem;color:var(--text-muted);text-transform:uppercase;font-weight:700;">Сельхозпредприятие</div>
-      <div style="font-size:1.1rem;font-weight:800;margin:2px 0 8px;">${field.farm}</div>
-      <div style="font-size:0.9rem;margin-bottom:10px;">
-        <b>Агроном / ответственный:</b> ${field.agronomist}
-      </div>
-      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
-        <a href="${telHref}" class="btn btn-emerald btn-sm" style="text-decoration:none;">
-          📞 Позвонить: ${field.phone}
+    <div class="contact-card">
+      <div class="contact-meta-label">Сельхозпредприятие</div>
+      <div class="contact-farm-name">${field.farm}</div>
+      <div class="contact-person"><b>Агроном:</b> ${field.agronomist}</div>
+      <div class="contact-actions-row">
+        <a href="${telHref}" class="btn btn-primary btn-sm">
+          ${svgIcon('icon-phone')}
+          <span>Позвонить: ${field.phone}</span>
         </a>
-        <button class="btn btn-outline btn-sm" id="btn-copy-farm-phone" type="button">
-          📋 Скопировать номер
+        <button class="btn btn-secondary btn-sm" id="btn-copy-farm-phone" type="button">
+          ${svgIcon('icon-copy')}
+          <span>Скопировать номер</span>
         </button>
       </div>
     </div>
 
-    <div style="font-size:0.86rem;line-height:1.55;">
-      <div><b>Участок:</b> ${crop.icon} ${field.name} (${field.areaHa} га)</div>
+    <div class="contact-details">
+      <div><b>Участок:</b> ${field.name} (${crop.shortName}, ${field.areaHa} га)</div>
       <div><b>Кадастровый номер:</b> ${field.cadastral}</div>
-      <div><b>Окно цветения:</b> ${field.bloomStart} — ${field.bloomEnd}</div>
-      <div><b>Потребность в ульях:</b> ${requiredHives} семей (сейчас покрыто ${effectiveHives} — <b>${coveragePct}%</b>${deficitHives > 0 ? `, не хватает ${deficitHives} сем.` : ''})</div>
-      <div><b>Оплата опыления:</b> ${formatRub(field.feePerHiveRub)} за 1 пчелосемью</div>
-      <div><b>Подъезд к полю:</b> ${field.nightAccessRoad}</div>
+      <div><b>Цветение:</b> ${field.bloomStart} - ${field.bloomEnd}</div>
+      <div><b>Потребность:</b> ${requiredHives} семей (покрыто ${effectiveHives}, <b>${coveragePct}%</b>${deficitHives > 0 ? `, дефицит ${deficitHives} сем.` : ''})</div>
+      <div><b>Оплата:</b> ${formatRub(field.feePerHiveRub)} за пчелосемью</div>
+      <div><b>Подъезд:</b> ${field.nightAccessRoad}</div>
     </div>
-    ${saturnNote}
+    <div class="contact-note-wrap">${saturnNote}</div>
   `;
 
   document.getElementById('btn-copy-farm-phone').onclick = () => {
     navigator.clipboard?.writeText(field.phone).catch(() => {});
-    showToast(`Номер ${field.phone} (${field.agronomist}) скопирован!`);
+    showToast(`Номер ${field.phone} (${field.agronomist}) скопирован.`);
   };
 
   document.getElementById('btn-contact-passport').onclick = () => {
-    document.getElementById('contact-modal').classList.add('hidden');
     openPassportModal(field.id);
   };
 
   document.getElementById('btn-contact-go-map').onclick = () => {
-    document.getElementById('contact-modal').classList.add('hidden');
+    closeAllModals();
     switchTab('gis');
     setTimeout(() => {
       gisMap?.focusPoint(centroid[0], centroid[1], 13);
@@ -563,7 +641,7 @@ function openContactModal(fieldId) {
     }, 100);
   };
 
-  document.getElementById('contact-modal').classList.remove('hidden');
+  openModal('contact-modal');
 }
 
 /* ==================== ПАСПОРТ КОЧЁВКИ ==================== */
@@ -599,73 +677,71 @@ function openPassportModal(fieldId) {
 
   const saturnProtocol =
     saturnAlerts.length > 0
-      ? `<span style="color:#b91c1c;font-weight:700;">⚠️ Обнаружена плановая обработка ФГИС «Сатурн» №${saturnAlerts[0].treatment.saturnNumber} в ${saturnAlerts[0].distKm.toFixed(1)} км (${saturnAlerts[0].treatment.dateWindow}). Требуется согласование окна изоляции!</span>`
-      : `<span style="color:#047857;font-weight:700;">✅ В радиусе 7 км (ФЗ-490) на период ${field.bloomStart} — ${field.bloomEnd} опасных обработок 1–2 класса во ФГИС «Сатурн» не выявлено.</span>`;
+      ? `<span class="text-danger">Обнаружена обработка ФГИС «Сатурн» №${saturnAlerts[0].treatment.saturnNumber} в ${saturnAlerts[0].distKm.toFixed(1)} км (${saturnAlerts[0].treatment.dateWindow}). Требуется согласование окна изоляции.</span>`
+      : `<span class="text-ok">В радиусе 7 км (ФЗ-490) на период ${field.bloomStart} - ${field.bloomEnd} обработок 1-2 класса во ФГИС «Сатурн» не выявлено.</span>`;
 
   document.getElementById('passport-content').innerHTML = `
     <div class="passport-sheet">
       <div class="passport-top">
         <div>
-          <div style="font-size:0.78rem;color:#475569;text-transform:uppercase;font-weight:700;">
-            Платформа координации АПК «АпиКонтракт»
-          </div>
-          <h2 style="margin:4px 0 6px;font-size:1.25rem;">ПАСПОРТ-ДОГОВОР КОЧЁВКИ И ОПЫЛЕНИЯ № ${contractCode}</h2>
-          <div style="font-size:0.84rem;">
-            Статус: <b>${isSigned ? '✅ Подписан и зафиксирован в ГИС-реестре' : '📝 Проект контракта (ожидает фиксации)'}</b>
+          <div class="passport-org">Платформа координации АПК «АпиКонтракт»</div>
+          <h3 class="passport-heading">Паспорт-договор кочёвки № ${contractCode}</h3>
+          <div class="passport-status">
+            Статус: <b>${isSigned ? 'Зафиксирован в ГИС-реестре' : 'Проект контракта'}</b>
           </div>
         </div>
         <div class="passport-qr-box">
           ${qrSvg}
-          <div style="font-size:0.68rem;color:#475569;margin-top:2px;">Проверка в реестре</div>
+          <div class="passport-qr-caption">Проверка в реестре</div>
         </div>
       </div>
 
       <table class="passport-table">
         <tr>
-          <th>Сельхозпроизводитель (Заказчик)</th>
-          <td><b>${field.farm}</b> • Агроном: ${field.agronomist} (${field.phone})</td>
+          <th>Сельхозпроизводитель</th>
+          <td><b>${field.farm}</b>, агроном ${field.agronomist} (${field.phone})</td>
         </tr>
         <tr>
-          <th>Участок и кадастровый номер</th>
-          <td>${field.name} • Кадастр <b>${field.cadastral}</b> • ${crop.name} (${field.areaHa} га)</td>
+          <th>Участок и кадастр</th>
+          <td>${field.name}, кадастр <b>${field.cadastral}</b>, ${crop.name} (${field.areaHa} га)</td>
         </tr>
         <tr>
-          <th>Пасека (Исполнитель)</th>
-          <td><b>${assignedApiary.name}</b> • ${assignedApiary.beekeeper} (${assignedApiary.phone})<br/>Ветеринарный паспорт пасеки: <b>${assignedApiary.vetPassport}</b></td>
+          <th>Пасека</th>
+          <td><b>${assignedApiary.name}</b>, ${assignedApiary.beekeeper} (${assignedApiary.phone})<br/>Ветеринарный паспорт: <b>${assignedApiary.vetPassport}</b></td>
         </tr>
         <tr>
-          <th>Мощность опыления и расчёт</th>
-          <td>Заявлено ульев: <b>${assignedApiary.hivesCount} пчелосемей</b> (норматив поля: ${requiredHives})<br/>Оплата услуги: ${formatRub(field.feePerHiveRub)}/семья (Итого: <b>${formatRub(econ.contractCostRub)}</b>) • Ожидаемая прибавка урожая: <b>+${econ.yieldGainTons.toFixed(1)} т</b></td>
+          <th>Мощность и расчёт</th>
+          <td>Заявлено ульев: <b>${assignedApiary.hivesCount} пчелосемей</b> (норматив ${requiredHives})<br/>Оплата: ${formatRub(field.feePerHiveRub)} за семью (итого <b>${formatRub(econ.contractCostRub)}</b>), ожидаемая прибавка <b>+${econ.yieldGainTons.toFixed(1)} т</b></td>
         </tr>
         <tr>
-          <th>GPS точка разгрузки прицепа</th>
-          <td><b>${standCoord}</b> (лесополоса у кромки поля)<br/>Подъезд: ${field.nightAccessRoad}</td>
+          <th>GPS точка разгрузки</th>
+          <td><b class="tabular">${standCoord}</b> (лесополоса у кромки поля)<br/>Подъезд: ${field.nightAccessRoad}</td>
         </tr>
         <tr>
-          <th>Окно ночного заезда и сроки</th>
-          <td>Заезд строго в тёмное время суток: <b>22:00 – 04:00</b> • Период цветения: <b>${field.bloomStart} — ${field.bloomEnd}</b></td>
+          <th>Ночной заезд и сроки</th>
+          <td>Заезд с <b>22:00 до 04:00</b>, цветение <b>${field.bloomStart} - ${field.bloomEnd}</b></td>
         </tr>
         <tr>
-          <th>Протокол проверки ФГИС «Сатурн» (ФЗ-490)</th>
+          <th>Проверка ФГИС «Сатурн»</th>
           <td>${saturnProtocol}</td>
         </tr>
       </table>
 
-      <div style="font-size:0.78rem;color:#475569;margin-top:12px;">
-        Хозяйство-заказчик обязуется соблюдать режим «пестицидной тишины» в период цветения культуры, а при вынужденном применении СЗР 3–4 класса уведомлять пчеловода через систему минимум за 5 суток до выезда опрыскивателя.
+      <div class="passport-foot-note">
+        Хозяйство соблюдает режим пестицидной тишины в период цветения культуры, а при вынужденном применении СЗР 3-4 класса уведомляет пчеловода минимум за 5 суток до выезда опрыскивателя.
       </div>
     </div>
   `;
 
-  document.getElementById('passport-modal').classList.remove('hidden');
+  openModal('passport-modal');
 }
 
 /* ==================== УПРАВЛЕНИЕ ПАСЕКАМИ, ПОЛЯМИ И СЗР ==================== */
 
 const PLACEMENT_HINTS = {
-  apiary: '🎯 Прицел пасеки: кликните в любое место карты, где хотите разместить ульи.',
-  field: '🎯 Прицел поля: кликните на карте центр нового поля, которое нужно опылить.',
-  treatment: '🎯 Прицел СЗР: кликните точку очага химобработки, чтобы увидеть зону 7 км и ветровой шлейф.',
+  apiary: 'Кликните на карте точку, где хотите разместить пасеку.',
+  field: 'Кликните на карте центр нового поля для опыления.',
+  treatment: 'Кликните на карте точку обработки, чтобы построить зону 7 км и ветровой шлейф.',
 };
 
 function startPlacementMode(mode) {
@@ -681,7 +757,7 @@ function startPlacementMode(mode) {
   if (state.activeTab !== 'gis') {
     switchTab('gis');
   }
-  textEl.textContent = PLACEMENT_HINTS[mode] || '🎯 Кликните на карту.';
+  textEl.textContent = PLACEMENT_HINTS[mode] || 'Кликните на карте точку размещения.';
   banner.classList.remove('hidden');
   gisMap?.setPlacementMode(mode);
 }
@@ -692,8 +768,7 @@ function populateApiaryFieldSelect() {
   const current = sel.value;
   sel.innerHTML = '<option value="">Авто (все поля в радиусе 2 км)</option>';
   state.fields.forEach((f) => {
-    const crop = CROPS_DB[f.cropId];
-    sel.appendChild(new Option(`${crop.icon} ${f.name} (${f.areaHa} га)`, f.id));
+    sel.appendChild(new Option(`${f.name} (${f.areaHa} га)`, f.id));
   });
   if (current) sel.value = current;
 }
@@ -735,13 +810,13 @@ function updateApiarySafetyPreview(lat, lon) {
 
   if (hits.length > 0) {
     const h = hits[0];
-    previewEl.innerHTML = `<span class="status-pill danger" style="width:100%;justify-content:flex-start;border-radius:8px;padding:8px 10px;">
-      🚨 Точка в ${h.distKm.toFixed(1)} км от обработки ${h.tr.saturnNumber}${h.inPlume ? ' + прямо в ветровом шлейфе!' : ' (радиус 7 км).'}
-    </span>`;
+    previewEl.innerHTML = `<div class="info-banner danger">
+      Точка в ${h.distKm.toFixed(1)} км от обработки ${h.tr.saturnNumber}${h.inPlume ? ', в секторе ветрового сноса.' : ' (радиус 7 км).'}
+    </div>`;
   } else {
-    previewEl.innerHTML = `<span class="status-pill safe" style="width:100%;justify-content:flex-start;border-radius:8px;padding:8px 10px;">
-      ✅ Безопасная точка стоянки (вне 7-км зон СЗР и ветрового сноса).
-    </span>`;
+    previewEl.innerHTML = `<div class="info-banner neutral">
+      Точка вне зон СЗР 7 км и ветрового сноса.
+    </div>`;
   }
 }
 
@@ -751,8 +826,8 @@ function openApiaryModal({ apiary = null, lat = null, lon = null } = {}) {
   const idx = state.apiaries.length + 1;
 
   document.getElementById('apiary-modal-title').textContent = isEdit
-    ? `✏️ Изменить пасеку: ${apiary.name}`
-    : '🐝 Добавить пасеку (ульи) на карту';
+    ? `Изменить пасеку: ${apiary.name}`
+    : 'Добавить пасеку';
 
   document.getElementById('ap-id').value = isEdit ? apiary.id : '';
   document.getElementById('ap-name').value = isEdit ? apiary.name : `Пасека №${idx}`;
@@ -774,25 +849,25 @@ function openApiaryModal({ apiary = null, lat = null, lon = null } = {}) {
   delBtn.classList.toggle('hidden', !isEdit);
   document.getElementById('btn-save-apiary').textContent = isEdit
     ? 'Сохранить изменения'
-    : 'Поставить на карту';
+    : 'Поставить пасеку';
 
   updateApiarySafetyPreview(targetLat, targetLon);
-  document.getElementById('apiary-modal').classList.remove('hidden');
+  openModal('apiary-modal');
 }
 
 function openFieldModal(lat, lon) {
   const idx = state.fields.length + 1;
-  document.getElementById('nf-name').value = `Поле №${idx} «Новое»`;
+  document.getElementById('nf-name').value = `Поле №${idx} Новое`;
   document.getElementById('nf-farm').value = 'КФХ «Урожай»';
   document.getElementById('nf-lat').value = Number((lat ?? CLUSTER_CENTER.lat).toFixed(4));
   document.getElementById('nf-lon').value = Number((lon ?? CLUSTER_CENTER.lon).toFixed(4));
-  document.getElementById('add-field-modal').classList.remove('hidden');
+  openModal('add-field-modal');
 }
 
 function openTreatmentModal(lat, lon) {
   document.getElementById('tr-lat').value = Number((lat ?? CLUSTER_CENTER.lat).toFixed(4));
   document.getElementById('tr-lon').value = Number((lon ?? CLUSTER_CENTER.lon).toFixed(4));
-  document.getElementById('treatment-modal').classList.remove('hidden');
+  openModal('treatment-modal');
 }
 
 function deleteApiaryById(apiaryId) {
@@ -831,7 +906,7 @@ function resetDemoScenario() {
   populateApiaryFieldSelect();
   refreshAll();
   gisMap?.focusPoint(CLUSTER_CENTER.lat, CLUSTER_CENTER.lon, CLUSTER_CENTER.zoom);
-  showToast('🔄 Демо-сценарий кластера восстановлен к исходному состоянию.');
+  showToast('Демо-сценарий восстановлен.');
 }
 
 /* ==================== НАВИГАЦИЯ И СОБЫТИЯ ==================== */
@@ -902,6 +977,16 @@ function bindEvents() {
     });
   });
 
+  document.querySelectorAll('.modal-backdrop').forEach((backdrop) => {
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) backdrop.classList.add('hidden');
+    });
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeAllModals();
+  });
+
   document.getElementById('add-field-form').addEventListener('submit', (e) => {
     e.preventDefault();
     const cropId = document.getElementById('nf-crop').value;
@@ -935,7 +1020,7 @@ function bindEvents() {
     const [cLat, cLon] = polygonCentroid(newField.polygon);
     switchTab('gis');
     gisMap.focusPoint(cLat, cLon, 13);
-    showToast(`🌾 Поле «${newField.name}» (${areaHa} га) размещено на карте и бирже!`);
+    showToast(`Поле «${newField.name}» (${areaHa} га) добавлено на карту и биржу.`);
   });
 
   // Добавление новой зоны химобработки (ФГИС Сатурн)
@@ -944,7 +1029,7 @@ function bindEvents() {
     const lat = Number(Number(document.getElementById('tr-lat').value).toFixed(4));
     const lon = Number(Number(document.getElementById('tr-lon').value).toFixed(4));
     const hazardClass = Number(document.getElementById('tr-hazard').value);
-    const num = Math.floor(100 + Math.random() * 899);
+    const num = nextTreatmentSeq++;
 
     const startDate = document.getElementById('tr-start').value || '2026-06-18';
     const endDate = document.getElementById('tr-end').value || '2026-06-22';
@@ -954,12 +1039,12 @@ function bindEvents() {
       saturnNumber: `SAT-57-${num}`,
       farm: document.getElementById('tr-farm').value.trim(),
       cadastral: `57:20:0060102:${num}`,
-      crop: 'Зерновые / технические культуры',
+      crop: 'Зерновые и технические культуры',
       pesticideName: document.getElementById('tr-pesticide').value.trim(),
       hazardClass,
       startDate,
       endDate,
-      dateWindow: `${startDate} — ${endDate} (22:00–04:00)`,
+      dateWindow: `${startDate} - ${endDate} (22:00 - 04:00)`,
       lat,
       lon,
       polygon: buildFieldPolygonFromCenter(lat, lon, 110),
@@ -969,7 +1054,7 @@ function bindEvents() {
     document.getElementById('treatment-modal').classList.add('hidden');
     refreshAll();
     gisMap?.focusPoint(lat, lon, 12);
-    showToast(`☢️ Зона СЗР ${tr.saturnNumber} добавлена! Пересчитаны 7-км буфер и ветровой снос.`);
+    showToast(`Зона СЗР ${tr.saturnNumber} добавлена. Буфер 7 км и шлейф пересчитаны.`);
   });
 
   // Форма добавления/редактирования пасеки
@@ -1013,7 +1098,7 @@ function bindEvents() {
       if (idx !== -1) {
         state.apiaries[idx] = { ...state.apiaries[idx], ...payload };
       }
-      showToast(`✅ Данные пасеки «${payload.name}» (${hivesCount} ульев) обновлены!`);
+      showToast(`Данные пасеки «${payload.name}» (${hivesCount} ульев) обновлены.`);
     } else {
       state.apiaries.push({
         id: `api-${Date.now()}`,
@@ -1022,10 +1107,10 @@ function bindEvents() {
       const nearestHazard = state.treatments.find((tr) => haversineKm(lat, lon, tr.lat, tr.lon) <= 7.0);
       if (nearestHazard) {
         showToast(
-          `⚠️ Точок «${payload.name}» поставлен, но попадает в 7-км зону ФГИС «Сатурн» ${nearestHazard.saturnNumber}!`
+          `Точок «${payload.name}» добавлен, но попадает в зону 7 км ФГИС «Сатурн» ${nearestHazard.saturnNumber}.`
         );
       } else {
-        showToast(`✅ Кочевой точок «${payload.name}» (${hivesCount} ульев) поставлен! Радиус 2 км пересчитан.`);
+        showToast(`Точок «${payload.name}» (${hivesCount} ульев) добавлен. Покрытие пересчитано.`);
       }
     }
 

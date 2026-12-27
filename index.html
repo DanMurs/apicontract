@@ -3,48 +3,155 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>АпиКонтракт — Координация кочевого пчеловодства и контрактного опыления в АПК</title>
+  <title>АпиКонтракт - координация кочевого пчеловодства и контрактного опыления</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link
     rel="stylesheet"
     href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
     integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
     crossorigin=""
   />
-  <link rel="stylesheet" href="./css/styles.css?v=16" />
+  <link rel="stylesheet" href="./css/styles.css?v=18" />
 </head>
 <body>
+  <svg class="svg-sprite" aria-hidden="true" style="display:none">
+    <defs>
+      <symbol id="icon-hive" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <polygon points="12 2.5 20.5 7.25 20.5 16.75 12 21.5 3.5 16.75 3.5 7.25 12 2.5" />
+        <polygon points="12 7.5 16.2 9.9 16.2 14.1 12 16.5 7.8 14.1 7.8 9.9 12 7.5" />
+      </symbol>
+      <symbol id="icon-map" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21 3 6" />
+        <line x1="9" y1="3" x2="9" y2="18" />
+        <line x1="15" y1="6" x2="15" y2="21" />
+      </symbol>
+      <symbol id="icon-calc" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="4" y="2" width="16" height="20" rx="2" />
+        <line x1="8" y1="6" x2="16" y2="6" />
+        <line x1="8" y1="11" x2="10" y2="11" />
+        <line x1="14" y1="11" x2="16" y2="11" />
+        <line x1="8" y1="15" x2="10" y2="15" />
+        <line x1="14" y1="15" x2="16" y2="15" />
+        <line x1="8" y1="19" x2="16" y2="19" />
+      </symbol>
+      <symbol id="icon-briefcase" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="7" width="18" height="13" rx="2" />
+        <path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+        <line x1="3" y1="13" x2="21" y2="13" />
+      </symbol>
+      <symbol id="icon-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="12" y1="5" x2="12" y2="19" />
+        <line x1="5" y1="12" x2="19" y2="12" />
+      </symbol>
+      <symbol id="icon-hazard" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" />
+        <line x1="12" y1="9" x2="12" y2="13" />
+        <line x1="12" y1="17" x2="12.01" y2="17" />
+      </symbol>
+      <symbol id="icon-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 12a9 9 0 1 1-2.64-6.36L21 8" />
+        <polyline points="21 3 21 8 16 8" />
+      </symbol>
+      <symbol id="icon-crosshair" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="9" />
+        <line x1="22" y1="12" x2="18" y2="12" />
+        <line x1="6" y1="12" x2="2" y2="12" />
+        <line x1="12" y1="6" x2="12" y2="2" />
+        <line x1="12" y1="22" x2="12" y2="18" />
+      </symbol>
+      <symbol id="icon-wind" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M9.59 4.59A2 2 0 1 1 11 8H2" />
+        <path d="M12.59 19.41A2 2 0 1 0 14 16H2" />
+        <path d="M17.73 7.73A2.5 2.5 0 1 1 19.5 12H2" />
+      </symbol>
+      <symbol id="icon-thermometer" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M14 14.76V5a2 2 0 1 0-4 0v9.76a4 4 0 1 0 4 0Z" />
+      </symbol>
+      <symbol id="icon-droplet" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 2.69 5.66 9.03a7 7 0 1 0 12.68 0L12 2.69Z" />
+      </symbol>
+      <symbol id="icon-phone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.86 19.86 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.86 19.86 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.9.33 1.78.63 2.62a2 2 0 0 1-.45 2.11L8 9.76a16 16 0 0 0 6.24 6.24l1.31-1.29a2 2 0 0 1 2.11-.45c.84.3 1.72.51 2.62.63A2 2 0 0 1 22 16.92Z" />
+      </symbol>
+      <symbol id="icon-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="9" y="9" width="13" height="13" rx="2" />
+        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+      </symbol>
+      <symbol id="icon-file" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" />
+        <polyline points="14 2 14 8 20 8" />
+        <line x1="8" y1="13" x2="16" y2="13" />
+        <line x1="8" y1="17" x2="13" y2="17" />
+      </symbol>
+      <symbol id="icon-printer" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="6 9 6 2 18 2 18 9" />
+        <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
+        <rect x="6" y="14" width="12" height="8" />
+      </symbol>
+      <symbol id="icon-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="20 6 9 17 4 12" />
+      </symbol>
+      <symbol id="icon-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="3 6 5 6 21 6" />
+        <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+        <path d="M10 11v6" />
+        <path d="M14 11v6" />
+        <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
+      </symbol>
+      <symbol id="icon-edit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 20h9" />
+        <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+      </symbol>
+      <symbol id="icon-chevron-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="9 18 15 12 9 6" />
+      </symbol>
+      <symbol id="icon-external" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+        <polyline points="15 3 21 3 21 9" />
+        <line x1="10" y1="14" x2="21" y2="3" />
+      </symbol>
+      <symbol id="icon-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="18" y1="6" x2="6" y2="18" />
+        <line x1="6" y1="6" x2="18" y2="18" />
+      </symbol>
+      <symbol id="icon-pin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0 1 18 0Z" />
+        <circle cx="12" cy="10" r="3" />
+      </symbol>
+    </defs>
+  </svg>
+
   <header class="app-header">
     <div class="header-inner">
       <div class="brand-block">
-        <div class="brand-logo" aria-hidden="true">🐝</div>
+        <div class="brand-logo" aria-hidden="true">
+          <svg class="icon icon-lg"><use href="#icon-hive" /></svg>
+        </div>
         <div>
-          <div class="brand-title-row">
-            <h1 class="brand-name">АпиКонтракт</h1>
-            <span class="brand-badge">AgTech • ФГИС-слой</span>
-          </div>
-          <p class="brand-subtitle">
-            Орловская область • реальные данные СЗР из ФГИС «Сатурн» (bee-saturn.ru)
-          </p>
+          <h1 class="brand-name">АпиКонтракт</h1>
+          <p class="brand-subtitle">Орловская область, данные СЗР из ФГИС «Сатурн»</p>
         </div>
       </div>
     </div>
   </header>
 
   <main class="main-container">
-    <!-- Навигация по разделам -->
     <nav class="view-nav" aria-label="Разделы платформы">
       <div class="view-tabs">
         <button class="view-tab active" data-tab="gis" type="button">
-          🗺️ ГИС-Радар опыления и ФГИС «Сатурн»
+          <svg class="icon" aria-hidden="true"><use href="#icon-map" /></svg>
+          <span>Карта и ФГИС «Сатурн»</span>
         </button>
         <button class="view-tab" data-tab="calculator" type="button">
-          🧮 Двусторонний агрокалькулятор
+          <svg class="icon" aria-hidden="true"><use href="#icon-calc" /></svg>
+          <span>Калькулятор</span>
         </button>
         <button class="view-tab" data-tab="exchange" type="button">
-          🤝 Биржа контрактов <span class="tab-count" id="tab-lots-count">0</span>
+          <svg class="icon" aria-hidden="true"><use href="#icon-briefcase" /></svg>
+          <span>Биржа заявок</span>
+          <span class="tab-count" id="tab-lots-count">0</span>
         </button>
       </div>
     </nav>
@@ -55,61 +162,81 @@
         <div class="panel-card">
           <div class="map-toolbar">
             <div class="layer-toggles">
-              <label class="toggle-chip">
+              <label class="ui-switch">
                 <input type="checkbox" id="layer-flight" checked />
-                <span class="dot green"></span> Лёт пчёл (2 км)
+                <span class="ui-switch-track" aria-hidden="true"></span>
+                <span>Лёт пчёл (2 км)</span>
               </label>
-              <label class="toggle-chip">
+              <label class="ui-switch">
                 <input type="checkbox" id="layer-saturn" checked />
-                <span class="dot red"></span> Зоны ФГИС «Сатурн» (7 км)
+                <span class="ui-switch-track" aria-hidden="true"></span>
+                <span>Зоны ФГИС (7 км)</span>
               </label>
-              <label class="toggle-chip">
+              <label class="ui-switch">
                 <input type="checkbox" id="layer-plume" checked />
-                <span class="dot amber"></span> Ветровой шлейф
+                <span class="ui-switch-track" aria-hidden="true"></span>
+                <span>Ветровой шлейф</span>
               </label>
             </div>
 
-            <div style="display:flex; gap:6px; flex-wrap:wrap;">
-              <button class="btn btn-amber btn-sm" id="btn-place-apiary" type="button">
-                🐝 Добавить пасеку (ульи)
+            <div class="toolbar-actions">
+              <button class="btn btn-primary btn-sm" id="btn-place-apiary" type="button">
+                <svg class="icon" aria-hidden="true"><use href="#icon-plus" /></svg>
+                <span>Добавить пасеку</span>
               </button>
-              <button class="btn btn-emerald btn-sm" id="btn-open-add-field" type="button">
-                🌾 Добавить поле
+              <button class="btn btn-secondary btn-sm" id="btn-open-add-field" type="button">
+                <svg class="icon" aria-hidden="true"><use href="#icon-plus" /></svg>
+                <span>Добавить поле</span>
               </button>
-              <button class="btn btn-danger-outline btn-sm" id="btn-place-treatment" type="button">
-                ☢️ Добавить химобработку
+              <button class="btn btn-danger btn-sm" id="btn-place-treatment" type="button">
+                <svg class="icon" aria-hidden="true"><use href="#icon-hazard" /></svg>
+                <span>Добавить обработку</span>
               </button>
-              <button class="btn btn-outline btn-sm" id="btn-reset-demo" type="button">
-                🔄 Сброс демо
+              <button class="btn btn-secondary btn-sm" id="btn-reset-demo" type="button">
+                <svg class="icon" aria-hidden="true"><use href="#icon-refresh" /></svg>
+                <span>Сбросить демо</span>
               </button>
             </div>
           </div>
 
           <div class="placement-banner hidden" id="placement-banner">
-            <span id="placement-banner-text">🎯 Прицел: кликните по карте, чтобы выбрать точку размещения.</span>
-            <button class="btn btn-outline btn-sm" id="btn-cancel-placement" type="button">Отмена</button>
+            <span class="placement-banner-label">
+              <svg class="icon" aria-hidden="true"><use href="#icon-crosshair" /></svg>
+              <span id="placement-banner-text">Кликните по карте, чтобы выбрать точку размещения.</span>
+            </span>
+            <button class="btn btn-secondary btn-sm" id="btn-cancel-placement" type="button">Отменить выбор</button>
           </div>
 
           <div id="gis-map"></div>
 
-          <!-- Компактный док ветрового шлейфа и агрометео прямо под картой (для ПК и телефона без прокрутки) -->
           <div class="map-wind-dock">
             <div class="wind-dock-head">
               <div class="wind-dock-title">
-                <span>💨 Симулятор ветра и агрометео (Open-Meteo)</span>
-                <span class="status-pill safe" id="meteo-source-badge">Загрузка...</span>
+                <svg class="icon" aria-hidden="true"><use href="#icon-wind" /></svg>
+                <span>Ветер и агрометео</span>
+                <span class="meteo-source" id="meteo-source-badge">Загрузка данных</span>
               </div>
               <div class="wind-dock-metrics">
-                <span class="meteo-chip">🌡️ <strong id="meteo-temp">-- °C</strong></span>
-                <span class="meteo-chip">💧 <strong id="meteo-humidity">-- %</strong></span>
-                <span class="meteo-chip">ΔT: <strong id="meteo-delta-t">-- °C</strong></span>
+                <span class="meteo-chip">
+                  <svg class="icon" aria-hidden="true"><use href="#icon-thermometer" /></svg>
+                  <strong id="meteo-temp">-- °C</strong>
+                </span>
+                <span class="meteo-chip">
+                  <svg class="icon" aria-hidden="true"><use href="#icon-droplet" /></svg>
+                  <strong id="meteo-humidity">-- %</strong>
+                </span>
+                <span class="meteo-chip">
+                  <span>ΔT</span>
+                  <strong id="meteo-delta-t">-- °C</strong>
+                </span>
                 <button
-                  class="btn-meteo-refresh"
+                  class="btn btn-secondary btn-sm"
                   id="btn-refresh-weather"
                   type="button"
-                  title="Запросить погоду для текущей области карты"
+                  title="Запросить погоду для центра карты"
                 >
-                  🔄 Погода здесь
+                  <svg class="icon" aria-hidden="true"><use href="#icon-refresh" /></svg>
+                  <span>Обновить погоду</span>
                 </button>
               </div>
             </div>
@@ -117,157 +244,172 @@
             <div class="wind-sliders-grid">
               <div class="slider-row">
                 <div class="slider-row-head">
-                  <span>Направление сноса</span>
-                  <span id="wind-dir-label">135° (ЮВ)</span>
+                  <label for="wind-dir-slider">Направление сноса</label>
+                  <span class="tabular" id="wind-dir-label">135° (ЮВ)</span>
                 </div>
                 <input type="range" id="wind-dir-slider" min="0" max="355" step="5" value="135" />
               </div>
               <div class="slider-row">
                 <div class="slider-row-head">
-                  <span>Скорость ветра</span>
-                  <span id="wind-speed-label">4.2 м/с</span>
+                  <label for="wind-speed-slider">Скорость ветра</label>
+                  <span class="tabular" id="wind-speed-label">4.2 м/с</span>
                 </div>
                 <input type="range" id="wind-speed-slider" min="0" max="12" step="0.5" value="4.2" />
               </div>
             </div>
 
             <div class="wind-dock-statuses">
-              <div id="meteo-flight-status"></div>
-              <div id="meteo-spray-status"></div>
+              <div id="meteo-flight-status"><div class="skeleton-bar skeleton-banner"></div></div>
+              <div id="meteo-spray-status"><div class="skeleton-bar skeleton-banner"></div></div>
             </div>
           </div>
 
           <div class="map-legend">
-            <span class="legend-item"><span class="dot green"></span> Поле опылено (&ge; 80%)</span>
-            <span class="legend-item"><span class="dot amber"></span> Дефицит пчелосемей (&lt; 80%)</span>
-            <span class="legend-item"><span class="dot red"></span> Риск химобработки (ФЗ-490, 7 км + ветер)</span>
+            <span class="legend-item"><span class="legend-swatch green" aria-hidden="true"></span> Опылено от 80%</span>
+            <span class="legend-item"><span class="legend-swatch amber" aria-hidden="true"></span> Дефицит семей</span>
+            <span class="legend-item"><span class="legend-swatch red" aria-hidden="true"></span> Риск СЗР (7 км и ветер)</span>
           </div>
         </div>
 
         <aside class="gis-sidebar">
-          <!-- Пространственный анализ полей и угроз -->
-          <div class="panel-card" style="height: 100%;">
+          <div class="panel-card">
             <div class="panel-card-header">
-              <h3 class="panel-card-title">📊 Анализ покрытия и конфликтов</h3>
+              <h2 class="panel-card-title">Покрытие и риски</h2>
             </div>
-            <div class="spatial-list spatial-list-tall" id="spatial-analysis-list"></div>
+            <div class="spatial-list spatial-list-tall" id="spatial-analysis-list">
+              <div class="skeleton-row" aria-hidden="true">
+                <div class="skeleton-bar skeleton-title"></div>
+                <div class="skeleton-bar skeleton-sub"></div>
+                <div class="skeleton-bar skeleton-line"></div>
+              </div>
+              <div class="skeleton-row" aria-hidden="true">
+                <div class="skeleton-bar skeleton-title"></div>
+                <div class="skeleton-bar skeleton-sub"></div>
+                <div class="skeleton-bar skeleton-line"></div>
+              </div>
+              <div class="skeleton-row" aria-hidden="true">
+                <div class="skeleton-bar skeleton-title"></div>
+                <div class="skeleton-bar skeleton-sub"></div>
+                <div class="skeleton-bar skeleton-line"></div>
+              </div>
+            </div>
           </div>
         </aside>
       </div>
     </section>
 
-    <!-- ВКЛАДКА 2: ДВУСТОРОННИЙ АГРОКАЛЬКУЛЯТОР -->
+    <!-- ВКЛАДКА 2: КАЛЬКУЛЯТОР -->
     <section class="view-panel" id="panel-calculator">
       <div class="calc-layout">
         <div class="panel-card">
           <div class="panel-card-header">
-            <h3 class="panel-card-title">⚙️ Параметры поля и контракта</h3>
-            <button class="btn btn-outline btn-sm" id="btn-calc-reset" type="button">Сброс по норме</button>
+            <h2 class="panel-card-title">Параметры расчёта</h2>
+            <button class="btn btn-secondary btn-sm" id="btn-calc-reset" type="button">Сбросить по норме</button>
           </div>
           <div class="form-grid">
             <div class="field-group">
-              <label for="calc-crop">Сельхозкультура (нормы Минсельхоза)</label>
+              <label for="calc-crop">Культура</label>
               <select id="calc-crop"></select>
             </div>
 
             <div class="field-group">
               <label for="calc-area">
                 <span>Площадь поля</span>
-                <strong id="calc-area-val">120 га</strong>
+                <strong class="tabular" id="calc-area-val">120 га</strong>
               </label>
               <input type="range" id="calc-area" min="10" max="500" step="5" value="120" />
             </div>
 
             <div class="field-group">
               <label for="calc-hives">
-                <span>Количество пчелосемей по контракту</span>
-                <strong id="calc-hives-val">180 семей</strong>
+                <span>Пчелосемьи</span>
+                <strong class="tabular" id="calc-hives-val">180 семей</strong>
               </label>
               <input type="range" id="calc-hives" min="10" max="900" step="5" value="180" />
             </div>
 
             <div class="field-group">
-              <label for="calc-base-yield">Базовая урожайность без пчёл (т/га)</label>
+              <label for="calc-base-yield">Базовая урожайность, т/га</label>
               <input type="number" id="calc-base-yield" step="0.1" min="0.2" max="60" value="2.4" />
             </div>
 
             <div class="field-group">
-              <label for="calc-crop-price">Рыночная цена урожая (₽ за тонну)</label>
+              <label for="calc-crop-price">Цена урожая, ₽/т</label>
               <input type="number" id="calc-crop-price" step="500" min="5000" value="32000" />
             </div>
 
             <div class="field-group">
-              <label for="calc-fee">Оплата опыления за 1 пчелосемью (₽)</label>
+              <label for="calc-fee">Ставка за улей, ₽</label>
               <input type="number" id="calc-fee" step="100" min="0" value="2500" />
             </div>
 
             <div class="field-group">
-              <label for="calc-honey-price">Оптовая цена товарного мёда (₽/кг)</label>
+              <label for="calc-honey-price">Цена мёда, ₽/кг</label>
               <input type="number" id="calc-honey-price" step="10" min="80" value="240" />
             </div>
           </div>
         </div>
 
-        <div class="panel-card" style="padding: 18px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:14px;">
-            <h3 style="margin:0;">📈 Экономический эффект Win-Win (Агроном ↔ Пасечник)</h3>
-            <span class="status-pill safe" id="calc-saturation-badge">Насыщение: 100%</span>
+        <div class="panel-card panel-card-padded">
+          <div class="calc-results-head">
+            <h2 class="panel-card-title">Экономика опыления</h2>
+            <span class="status-text" id="calc-saturation-badge">Норма выполнена, 100%</span>
           </div>
 
           <div class="dual-results-grid">
-            <div class="side-card agronomist">
-              <h4>🌾 Экономика сельхозпроизводителя</h4>
+            <div class="side-card">
+              <h3>Хозяйство</h3>
               <div class="metric-row">
-                <span>Норматив пчелосемей на поле:</span>
-                <strong id="res-req-hives">180 семей</strong>
+                <span>Норма пчелосемей</span>
+                <strong class="tabular" id="res-req-hives">180 семей</strong>
               </div>
               <div class="metric-row">
-                <span>Насыщенность опылением:</span>
-                <strong id="res-sat-pct">100%</strong>
+                <span>Насыщенность</span>
+                <strong class="tabular" id="res-sat-pct">100%</strong>
               </div>
               <div class="metric-row">
-                <span>Прибавка урожая:</span>
-                <strong id="res-yield-gain">+80.6 т</strong>
+                <span>Прибавка урожая</span>
+                <strong class="tabular" id="res-yield-gain">+80.6 т</strong>
               </div>
               <div class="metric-row">
-                <span>Валовая выручка от прибавки:</span>
-                <strong id="res-gross-gain">2 579 200 ₽</strong>
+                <span>Выручка от прибавки</span>
+                <strong class="tabular" id="res-gross-gain">2 579 200 ₽</strong>
               </div>
               <div class="metric-row">
-                <span>Затраты на контракт опыления:</span>
-                <strong id="res-contract-cost">450 000 ₽</strong>
+                <span>Затраты на опыление</span>
+                <strong class="tabular" id="res-contract-cost">450 000 ₽</strong>
               </div>
               <div class="metric-highlight emerald">
-                <span>Чистая дополнительная прибыль хозяйства (ROI <span id="res-roi">473%</span>)</span>
-                <span class="big-num" id="res-agro-net">+2 129 200 ₽</span>
+                <span>Чистая прибыль (ROI <span id="res-roi">473%</span>)</span>
+                <span class="big-num tabular" id="res-agro-net">+2 129 200 ₽</span>
               </div>
             </div>
 
-            <div class="side-card beekeeper">
-              <h4>🍯 Экономика кочевой пасеки</h4>
+            <div class="side-card">
+              <h3>Пасека</h3>
               <div class="metric-row">
-                <span>Биологический медовый запас поля:</span>
-                <strong id="res-nectar-pool">5 400 кг</strong>
+                <span>Медовый запас поля</span>
+                <strong class="tabular" id="res-nectar-pool">5 400 кг</strong>
               </div>
               <div class="metric-row">
-                <span>Прогноз сбора товарного мёда:</span>
-                <strong id="res-honey-total">2 268 кг</strong>
+                <span>Товарный мёд</span>
+                <strong class="tabular" id="res-honey-total">2 268 кг</strong>
               </div>
               <div class="metric-row">
-                <span>Выход мёда на 1 пчелосемью:</span>
-                <strong id="res-honey-per-hive">12.6 кг/улей</strong>
+                <span>Выход на семью</span>
+                <strong class="tabular" id="res-honey-per-hive">12.6 кг/улей</strong>
               </div>
               <div class="metric-row">
-                <span>Выручка от реализации мёда:</span>
-                <strong id="res-honey-rev">544 320 ₽</strong>
+                <span>Выручка от мёда</span>
+                <strong class="tabular" id="res-honey-rev">544 320 ₽</strong>
               </div>
               <div class="metric-row">
-                <span>Оплата за услугу опыления:</span>
-                <strong id="res-fee-rev">450 000 ₽</strong>
+                <span>Оплата опыления</span>
+                <strong class="tabular" id="res-fee-rev">450 000 ₽</strong>
               </div>
               <div class="metric-highlight amber">
-                <span>Совокупный доход пчеловода за сезон</span>
-                <span class="big-num" id="res-bee-total">+994 320 ₽</span>
+                <span>Итоговый доход</span>
+                <span class="big-num tabular" id="res-bee-total">+994 320 ₽</span>
               </div>
             </div>
           </div>
@@ -277,43 +419,45 @@
       </div>
     </section>
 
-    <!-- ВКЛАДКА 3: БИРЖА КОНТРАКТОВ -->
+    <!-- ВКЛАДКА 3: БИРЖА ЗАЯВОК -->
     <section class="view-panel" id="panel-exchange">
       <div class="exchange-toolbar">
         <div class="filter-row">
-          <select id="filter-crop">
+          <select id="filter-crop" aria-label="Фильтр по культуре">
             <option value="all">Все культуры</option>
           </select>
-          <select id="filter-status">
+          <select id="filter-status" aria-label="Фильтр по статусу">
             <option value="all">Все заявки</option>
             <option value="deficit">Нужны пчёлы (дефицит)</option>
-            <option value="covered">Полностью укомплектованы</option>
-            <option value="safe-only">Только «пестицидная тишина»</option>
+            <option value="covered">Укомплектованы</option>
+            <option value="safe-only">Только пестицидная тишина</option>
           </select>
         </div>
         <button class="btn btn-primary" id="btn-exchange-add-field" type="button">
-          ➕ Разместить заявку поля на опыление
+          <svg class="icon" aria-hidden="true"><use href="#icon-plus" /></svg>
+          <span>Разместить заявку</span>
         </button>
       </div>
 
       <div class="contracts-grid" id="contracts-grid"></div>
     </section>
-
   </main>
 
-  <!-- МОДАЛЬНОЕ ОКНО: ДОБАВЛЕНИЕ И РЕДАКТИРОВАНИЕ ПАСЕКИ / УЛЬЕВ -->
+  <!-- МОДАЛЬНОЕ ОКНО: ПАСЕКА -->
   <div class="modal-backdrop hidden" id="apiary-modal" role="dialog" aria-modal="true" aria-labelledby="apiary-modal-title">
-    <div class="modal-dialog" style="max-width: 560px;">
+    <div class="modal-dialog modal-dialog-md">
       <div class="modal-header">
-        <h3 style="margin:0;" id="apiary-modal-title">🐝 Добавить пасеку (ульи) на карту</h3>
-        <button class="modal-close" data-close-modal="apiary-modal" type="button">✕</button>
+        <h2 class="modal-title" id="apiary-modal-title">Добавить пасеку</h2>
+        <button class="modal-close" data-close-modal="apiary-modal" type="button" aria-label="Закрыть">
+          <svg class="icon" aria-hidden="true"><use href="#icon-close" /></svg>
+        </button>
       </div>
       <form id="apiary-form">
         <input type="hidden" id="ap-id" value="" />
         <div class="modal-body form-grid">
           <div class="field-group">
             <label for="ap-name">Название пасеки</label>
-            <input type="text" id="ap-name" required placeholder="Например: Пасека №6 «Медовый Спас»" />
+            <input type="text" id="ap-name" required placeholder="Пасека №6 Медовый Спас" />
           </div>
 
           <div class="form-row-2col">
@@ -322,14 +466,14 @@
               <input type="text" id="ap-beekeeper" required placeholder="Соколов И.В." />
             </div>
             <div class="field-group">
-              <label for="ap-hives">Количество ульев (семей)</label>
+              <label for="ap-hives">Количество ульев</label>
               <input type="number" id="ap-hives" min="1" max="500" value="60" required />
             </div>
           </div>
 
           <div class="form-row-2col">
             <div class="field-group">
-              <label for="ap-trailer">Тип размещения ульев</label>
+              <label for="ap-trailer">Тип размещения</label>
               <input
                 type="text"
                 id="ap-trailer"
@@ -355,30 +499,31 @@
               <input type="text" id="ap-vet" required placeholder="ВП-57-08816" />
             </div>
             <div class="field-group">
-              <label for="ap-phone">Телефон пчеловода</label>
+              <label for="ap-phone">Телефон</label>
               <input type="text" id="ap-phone" required placeholder="+7 (915) 440-22-18" />
             </div>
           </div>
 
           <div class="form-row-2col">
             <div class="field-group">
-              <label for="ap-lat">Широта (Lat)</label>
+              <label for="ap-lat">Широта</label>
               <input type="number" id="ap-lat" step="any" required />
             </div>
             <div class="field-group">
-              <label for="ap-lon">Долгота (Lon)</label>
+              <label for="ap-lon">Долгота</label>
               <input type="number" id="ap-lon" step="any" required />
             </div>
           </div>
 
-          <div id="ap-safety-preview" style="font-size:0.83rem;"></div>
+          <div id="ap-safety-preview"></div>
         </div>
         <div class="modal-footer">
-          <button class="btn btn-danger-outline hidden" id="btn-delete-apiary-modal" type="button" style="margin-right:auto;">
-            🗑️ Удалить пасеку
+          <button class="btn btn-danger hidden modal-footer-left" id="btn-delete-apiary-modal" type="button">
+            <svg class="icon" aria-hidden="true"><use href="#icon-trash" /></svg>
+            <span>Удалить пасеку</span>
           </button>
-          <button class="btn btn-outline" data-close-modal="apiary-modal" type="button">Отмена</button>
-          <button class="btn btn-amber" type="submit" id="btn-save-apiary">Сохранить на карте</button>
+          <button class="btn btn-secondary" data-close-modal="apiary-modal" type="button">Отмена</button>
+          <button class="btn btn-primary" type="submit" id="btn-save-apiary">Поставить пасеку</button>
         </div>
       </form>
     </div>
@@ -386,21 +531,23 @@
 
   <!-- МОДАЛЬНОЕ ОКНО: ДОБАВЛЕНИЕ ПОЛЯ -->
   <div class="modal-backdrop hidden" id="add-field-modal" role="dialog" aria-modal="true" aria-labelledby="add-field-title">
-    <div class="modal-dialog" style="max-width: 540px;">
+    <div class="modal-dialog modal-dialog-md">
       <div class="modal-header">
-        <h3 style="margin:0;" id="add-field-title">🌾 Новое поле на карте</h3>
-        <button class="modal-close" data-close-modal="add-field-modal" type="button">✕</button>
+        <h2 class="modal-title" id="add-field-title">Новое поле на карте</h2>
+        <button class="modal-close" data-close-modal="add-field-modal" type="button" aria-label="Закрыть">
+          <svg class="icon" aria-hidden="true"><use href="#icon-close" /></svg>
+        </button>
       </div>
       <form id="add-field-form">
         <div class="modal-body form-grid">
           <div class="field-group">
-            <label for="nf-name">Название поля / участка</label>
-            <input type="text" id="nf-name" required placeholder="Например: Поле №31 «Южный склон»" />
+            <label for="nf-name">Название поля</label>
+            <input type="text" id="nf-name" required placeholder="Поле №31 Южный склон" />
           </div>
           <div class="form-row-2col">
             <div class="field-group">
-              <label for="nf-farm">Хозяйство / КФХ</label>
-              <input type="text" id="nf-farm" required placeholder="ООО «Рассвет-Агро»" />
+              <label for="nf-farm">Хозяйство</label>
+              <input type="text" id="nf-farm" required placeholder="ООО Рассвет-Агро" />
             </div>
             <div class="field-group">
               <label for="nf-cadastral">Кадастровый номер</label>
@@ -413,17 +560,17 @@
               <select id="nf-crop"></select>
             </div>
             <div class="field-group">
-              <label for="nf-area">Площадь (га)</label>
+              <label for="nf-area">Площадь, га</label>
               <input type="number" id="nf-area" min="5" max="1000" value="90" required />
             </div>
           </div>
           <div class="form-row-2col">
             <div class="field-group">
-              <label for="nf-fee">Ставка за улей (₽)</label>
+              <label for="nf-fee">Ставка за улей, ₽</label>
               <input type="number" id="nf-fee" min="0" step="100" value="2400" required />
             </div>
             <div class="field-group">
-              <label for="nf-agronomist">Агроном / контакт</label>
+              <label for="nf-agronomist">Агроном</label>
               <input type="text" id="nf-agronomist" required value="Иванов П.С." />
             </div>
           </div>
@@ -439,38 +586,41 @@
           </div>
           <div class="form-row-2col">
             <div class="field-group">
-              <label for="nf-lat">Широта центра (Lat)</label>
+              <label for="nf-lat">Широта</label>
               <input type="number" id="nf-lat" step="any" required />
             </div>
             <div class="field-group">
-              <label for="nf-lon">Долгота центра (Lon)</label>
+              <label for="nf-lon">Долгота</label>
               <input type="number" id="nf-lon" step="any" required />
             </div>
           </div>
-          <label style="display:flex; align-items:center; gap:8px; font-size:0.85rem; cursor:pointer;">
+          <label class="ui-switch ui-switch-block">
             <input type="checkbox" id="nf-silence" checked />
-            Гарантия «пестицидной тишины» (без СЗР 1–2 класса в цветение)
+            <span class="ui-switch-track" aria-hidden="true"></span>
+            <span>Гарантия пестицидной тишины</span>
           </label>
         </div>
         <div class="modal-footer">
-          <button class="btn btn-outline" data-close-modal="add-field-modal" type="button">Отмена</button>
-          <button class="btn btn-primary" type="submit">Разместить поле на карте</button>
+          <button class="btn btn-secondary" data-close-modal="add-field-modal" type="button">Отмена</button>
+          <button class="btn btn-primary" type="submit">Добавить поле</button>
         </div>
       </form>
     </div>
   </div>
 
-  <!-- МОДАЛЬНОЕ ОКНО: ДОБАВЛЕНИЕ ХИМОБРАБОТКИ ФГИС «САТУРН» -->
+  <!-- МОДАЛЬНОЕ ОКНО: ХИМОБРАБОТКА -->
   <div class="modal-backdrop hidden" id="treatment-modal" role="dialog" aria-modal="true" aria-labelledby="treatment-modal-title">
-    <div class="modal-dialog" style="max-width: 520px;">
+    <div class="modal-dialog modal-dialog-sm">
       <div class="modal-header">
-        <h3 style="margin:0;" id="treatment-modal-title">☢️ Новая зона химобработки (ФГИС «Сатурн»)</h3>
-        <button class="modal-close" data-close-modal="treatment-modal" type="button">✕</button>
+        <h2 class="modal-title" id="treatment-modal-title">Новая зона химобработки</h2>
+        <button class="modal-close" data-close-modal="treatment-modal" type="button" aria-label="Закрыть">
+          <svg class="icon" aria-hidden="true"><use href="#icon-close" /></svg>
+        </button>
       </div>
       <form id="treatment-form">
         <div class="modal-body form-grid">
           <div class="field-group">
-            <label for="tr-farm">Хозяйство, вносящее препарат</label>
+            <label for="tr-farm">Хозяйство</label>
             <input type="text" id="tr-farm" required value="ООО «Нива-Агро»" />
           </div>
           <div class="form-row-2col">
@@ -479,7 +629,7 @@
               <input type="text" id="tr-pesticide" required value="Пиретроид Экстра (инсектицид)" />
             </div>
             <div class="field-group">
-              <label for="tr-hazard">Класс опасности для пчёл</label>
+              <label for="tr-hazard">Класс опасности</label>
               <select id="tr-hazard">
                 <option value="1">1 класс (7 км, изоляция 120 ч)</option>
                 <option value="2">2 класс (7 км, изоляция 72 ч)</option>
@@ -499,62 +649,78 @@
           </div>
           <div class="form-row-2col">
             <div class="field-group">
-              <label for="tr-lat">Широта очага (Lat)</label>
+              <label for="tr-lat">Широта</label>
               <input type="number" id="tr-lat" step="any" required />
             </div>
             <div class="field-group">
-              <label for="tr-lon">Долгота очага (Lon)</label>
+              <label for="tr-lon">Долгота</label>
               <input type="number" id="tr-lon" step="any" required />
             </div>
           </div>
         </div>
         <div class="modal-footer">
-          <button class="btn btn-outline" data-close-modal="treatment-modal" type="button">Отмена</button>
-          <button class="btn btn-danger-outline" type="submit">Показать зону 7 км и шлейф на карте</button>
+          <button class="btn btn-secondary" data-close-modal="treatment-modal" type="button">Отмена</button>
+          <button class="btn btn-danger" type="submit">Добавить обработку</button>
         </div>
       </form>
     </div>
   </div>
 
-  <!-- МОДАЛЬНОЕ ОКНО: КОНТАКТЫ ХОЗЯЙСТВА И УСЛОВИЯ ДОГОВОРА -->
+  <!-- МОДАЛЬНОЕ ОКНО: КОНТАКТЫ ХОЗЯЙСТВА -->
   <div class="modal-backdrop hidden" id="contact-modal" role="dialog" aria-modal="true" aria-labelledby="contact-modal-title">
-    <div class="modal-dialog" style="max-width: 560px;">
+    <div class="modal-dialog modal-dialog-md">
       <div class="modal-header">
-        <h3 style="margin:0;" id="contact-modal-title">📞 Связь с владельцем поля</h3>
-        <button class="modal-close" data-close-modal="contact-modal" type="button">✕</button>
+        <h2 class="modal-title" id="contact-modal-title">Связь с владельцем поля</h2>
+        <button class="modal-close" data-close-modal="contact-modal" type="button" aria-label="Закрыть">
+          <svg class="icon" aria-hidden="true"><use href="#icon-close" /></svg>
+        </button>
       </div>
       <div class="modal-body" id="contact-content"></div>
       <div class="modal-footer">
-        <button class="btn btn-outline" data-close-modal="contact-modal" type="button">Закрыть</button>
-        <button class="btn btn-amber" id="btn-contact-passport" type="button">📄 Паспорт кочёвки</button>
-        <button class="btn btn-emerald" id="btn-contact-go-map" type="button">📍 Поставить ульи на это поле</button>
+        <button class="btn btn-secondary" data-close-modal="contact-modal" type="button">Закрыть</button>
+        <button class="btn btn-secondary" id="btn-contact-passport" type="button">
+          <svg class="icon" aria-hidden="true"><use href="#icon-file" /></svg>
+          <span>Открыть паспорт</span>
+        </button>
+        <button class="btn btn-primary" id="btn-contact-go-map" type="button">
+          <svg class="icon" aria-hidden="true"><use href="#icon-pin" /></svg>
+          <span>Указать точку на карте</span>
+        </button>
       </div>
     </div>
   </div>
 
-  <!-- МОДАЛЬНОЕ ОКНО: ПАСПОРТ-ДОГОВОР КОЧЁВКИ С QR-КОДОМ -->
+  <!-- МОДАЛЬНОЕ ОКНО: ПАСПОРТ-ДОГОВОР КОЧЁВКИ -->
   <div class="modal-backdrop hidden" id="passport-modal" role="dialog" aria-modal="true" aria-labelledby="passport-title">
     <div class="modal-dialog">
       <div class="modal-header">
-        <h3 style="margin:0;" id="passport-title">📄 Паспорт-договор кочёвки и опыления</h3>
-        <button class="modal-close" data-close-modal="passport-modal" type="button">✕</button>
+        <h2 class="modal-title" id="passport-title">Паспорт-договор кочёвки</h2>
+        <button class="modal-close" data-close-modal="passport-modal" type="button" aria-label="Закрыть">
+          <svg class="icon" aria-hidden="true"><use href="#icon-close" /></svg>
+        </button>
       </div>
       <div class="modal-body" id="passport-content"></div>
       <div class="modal-footer">
-        <button class="btn btn-outline" data-close-modal="passport-modal" type="button">Закрыть</button>
-        <button class="btn btn-amber" id="btn-print-passport" type="button">🖨️ Распечатать / Сохранить PDF</button>
-        <button class="btn btn-emerald" id="btn-confirm-contract" type="button">✅ Зафиксировать контракт на карте</button>
+        <button class="btn btn-secondary" data-close-modal="passport-modal" type="button">Закрыть</button>
+        <button class="btn btn-secondary" id="btn-print-passport" type="button">
+          <svg class="icon" aria-hidden="true"><use href="#icon-printer" /></svg>
+          <span>Сохранить PDF</span>
+        </button>
+        <button class="btn btn-primary" id="btn-confirm-contract" type="button">
+          <svg class="icon" aria-hidden="true"><use href="#icon-check" /></svg>
+          <span>Зафиксировать контракт</span>
+        </button>
       </div>
     </div>
   </div>
 
-  <div class="toast-container" id="toast-container"></div>
+  <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
   <script
     src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
     integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
     crossorigin=""
   ></script>
-  <script type="module" src="./js/app.js?v=16"></script>
+  <script type="module" src="./js/app.js?v=17"></script>
 </body>
 </html>
