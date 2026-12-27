@@ -1,6 +1,8 @@
 # Образ промышленного/демо-запуска веб-платформы «АпиКонтракт»
 FROM node:22-alpine
 
+LABEL org.opencontainers.image.source="https://github.com/DanMurs/apicontract"
+
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=8000

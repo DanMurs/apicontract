@@ -15,9 +15,12 @@ permissions:
 jobs:
   verify-image:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Build and run test container
         run: |
@@ -26,7 +29,8 @@ jobs:
 
       - name: Build runtime image
         run: |
-          docker build -t apicontract:ci .
+          docker build -t apicontract:ci \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" .
           docker images apicontract:ci
 
       - name: Run container smoke check
@@ -53,6 +57,19 @@ jobs:
           docker logs apicontract-smoke || true
           docker rm -f apicontract-smoke || true
 
+      - name: Save verified image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: docker save -o apicontract-image.tar apicontract:ci
+
+      - name: Upload verified image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: verified-image
+          path: apicontract-image.tar
+          if-no-files-found: error
+          retention-days: 1
+
   publish-image:
     needs: verify-image
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -61,29 +78,26 @@ jobs:
       contents: read
       packages: write
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Compute lowercase GHCR image tags
-        id: meta
-        run: |
-          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
-          SHORT_SHA=$(echo "${{ github.sha }}" | cut -c1-7)
-          echo "image=ghcr.io/${OWNER}/apicontract" >> "$GITHUB_OUTPUT"
-          echo "sha_tag=sha-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
-
-      - name: Login to GitHub Container Registry
-        uses: docker/login-action@v3
+      - name: Download verified image
+        uses: actions/download-artifact@v4
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          name: verified-image
 
-      - name: Build and push runtime image
+      - name: Load verified image
+        run: docker load -i apicontract-image.tar
+
+      - name: Publish to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          IMAGE="${{ steps.meta.outputs.image }}"
-          SHA_TAG="${{ steps.meta.outputs.sha_tag }}"
-          docker build -t "${IMAGE}:${SHA_TAG}" -t "${IMAGE}:latest" .
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
+          SHA_TAG="sha-${GITHUB_SHA:0:7}"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io \
+            -u "$GITHUB_ACTOR" --password-stdin
+          docker tag apicontract:ci "${IMAGE}:${SHA_TAG}"
+          docker tag apicontract:ci "${IMAGE}:latest"
           docker push "${IMAGE}:${SHA_TAG}"
           docker push "${IMAGE}:latest"
+          docker inspect --format='RepoDigests={{json .RepoDigests}}' "${IMAGE}:${SHA_TAG}"
           echo "Published ${IMAGE}:${SHA_TAG} and ${IMAGE}:latest" >> "$GITHUB_STEP_SUMMARY"
+          docker logout ghcr.io
