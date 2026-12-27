@@ -367,8 +367,14 @@ function renderAuthDemoAccounts() {
   });
 }
 
+function setForgotPasswordVisible(visible) {
+  const btn = document.getElementById('btn-forgot-password');
+  if (btn) btn.classList.toggle('hidden', !visible);
+}
+
 function openAuthModal(mode = 'login', noticeText = '') {
   renderAuthDemoAccounts();
+  setForgotPasswordVisible(false);
   setAuthMode(mode);
   setAuthMessage('', noticeText);
   openModal('auth-modal');
@@ -1509,13 +1515,30 @@ function bindEvents() {
   // Авторизация и восстановление пароля
   document.querySelectorAll('.auth-tab').forEach((btn) => {
     btn.addEventListener('click', () => {
+      setForgotPasswordVisible(false);
       setAuthMessage('', '');
       setAuthMode(btn.dataset.authMode);
     });
   });
 
+  document.getElementById('btn-forgot-password')?.addEventListener('click', () => {
+    const loginEmail = document.getElementById('login-email')?.value.trim() || '';
+    const resetEmailEl = document.getElementById('reset-email');
+    if (resetEmailEl && loginEmail) {
+      resetEmailEl.value = loginEmail;
+    }
+    setAuthMessage('', '');
+    setAuthMode('reset');
+  });
+
+  document.getElementById('btn-reset-back-login')?.addEventListener('click', () => {
+    setAuthMessage('', '');
+    setAuthMode('login');
+  });
+
   document.getElementById('auth-login-form').addEventListener('submit', async (e) => {
     e.preventDefault();
+    setForgotPasswordVisible(false);
     setAuthMessage('', '');
     try {
       const user = await loginUser({
@@ -1528,6 +1551,9 @@ function bindEvents() {
       showToast(`Вход выполнен: ${user.fullName} (${getRoleLabel(user.role)}).`);
     } catch (err) {
       setAuthMessage(err.message);
+      if (/неверн.*парол|неверная почта или пароль/i.test(String(err.message || ''))) {
+        setForgotPasswordVisible(true);
+      }
     }
   });
 

@@ -1563,7 +1563,7 @@ input[type='range'] {
 /* Auth Modal */
 .auth-tabs {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px;
   background: var(--bg-subtle);
   padding: 4px;
@@ -1729,9 +1729,6 @@ input[type='range'] {
     align-items: flex-start;
   }
   .land-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .auth-tabs {
     grid-template-columns: minmax(0, 1fr);
   }
 }
